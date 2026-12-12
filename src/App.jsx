@@ -3,6 +3,7 @@ import NavBar from './components/NavBar'
 import { useAuth } from './context/AuthContext'
 import Login from './pages/Login'
 import Today from './pages/Today'
+import Todo from './pages/Todo'
 import Goals from './pages/Goals'
 import Gacha from './pages/Gacha'
 import Collection from './pages/Collection'
@@ -72,6 +73,7 @@ export default function App() {
 
         <Route element={<ProtectedLayout />}>
           <Route path="/" element={<Today />} />
+          <Route path="/todo" element={<Todo />} />
           <Route path="/goals" element={<Goals />} />
           <Route path="/gacha" element={<Gacha />} />
           <Route path="/collection" element={<Collection />} />

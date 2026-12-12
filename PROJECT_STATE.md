@@ -44,6 +44,7 @@
 | 18 | 整体验收（线上 200 / 深链接回退 / 注册即登录 / 触发器建 profile / 补列生效 / anon 无表权限） | ✅ 2026-12-12 |
 | 19 | 清理 6 个测试账号，密钥文件用后即销毁 | ✅ 2026-12-12 |
 | 20 | 美术资源通道：`public/美术/`（卡面/背景/图标/小屋）+ 中文文件名自动识别 + `npm run deploy:pages` 一键发布 | ✅ 2026-12-12 |
+| 21 | 界面改版：今日页改为纯封面（背景图 + 放大招呼语 + 实时时间），原内容迁至新栏目「待办」`/todo`，导航栏新增入口 | ✅ 2026-12-12 |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -178,7 +179,7 @@ npm run preview
    ├─ context/AuthContext.jsx
    ├─ data/cards.js
    ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js
-   └─ pages/ Login  Today  Goals  Gacha  Collection  Hut  Stats
+   └─ pages/ Login  Today（封面）  Todo（待办）  Goals  Gacha  Collection  Hut  Stats
 ```
 
 ---

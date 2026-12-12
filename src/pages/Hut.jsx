@@ -72,10 +72,10 @@ export default function Hut() {
               墙上还空着。完成一次重事件，就能挂上第一张卡。
             </p>
             <Link
-              to="/"
+              to="/todo"
               className="rounded-full bg-sun px-4 py-2 text-sm font-medium text-white hover:opacity-90"
             >
-              去今日页看看
+              去待办看看
             </Link>
           </div>
         ) : (

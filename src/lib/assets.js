@@ -23,5 +23,7 @@ export function cardArtCandidates(name) {
 }
 
 export const backgroundUrl = (name) => artUrl('背景', name)
+export const backgroundCandidates = (name) =>
+  IMAGE_EXTS.map((ext) => artUrl('背景', `${name}.${ext}`))
 export const iconUrl = (name) => artUrl('图标', name)
 export const hutUrl = (name) => artUrl('小屋', name)

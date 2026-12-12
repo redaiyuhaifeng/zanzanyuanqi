@@ -1,225 +1,87 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import EnergyMeter from '../components/EnergyMeter'
-import TaskCard from '../components/TaskCard'
-import GachaModal from '../components/GachaModal'
-import Toast from '../components/Toast'
-import CardFace from '../components/CardFace'
+import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import {
-  completeTask,
-  listGachaRecords,
-  listGoals,
-  listTasks,
-  openGacha,
-} from '../lib/api'
-import { getCard } from '../data/cards'
+import { backgroundCandidates } from '../lib/assets'
 
-const todayLabel = new Date().toLocaleDateString('zh-CN', {
-  month: 'long',
-  day: 'numeric',
-  weekday: 'long',
-})
-
-function startOfToday() {
-  const date = new Date()
-  date.setHours(0, 0, 0, 0)
-  return date
+function greetingOf(hour) {
+  if (hour < 5) return '夜深了'
+  if (hour < 9) return '早上好'
+  if (hour < 12) return '上午好'
+  if (hour < 14) return '中午好'
+  if (hour < 18) return '下午好'
+  if (hour < 23) return '晚上好'
+  return '夜深了'
 }
 
 export default function Today() {
-  const { user, profile, refreshProfile } = useAuth()
-  const [goals, setGoals] = useState([])
-  const [tasks, setTasks] = useState([])
-  const [records, setRecords] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [completingId, setCompletingId] = useState(null)
-  const [gacha, setGacha] = useState({ open: false, result: null })
-  const [flash, setFlash] = useState('')
+  const { profile } = useAuth()
+  const [now, setNow] = useState(() => new Date())
+  const candidates = useMemo(() => backgroundCandidates('今日'), [])
+  const [tryIndex, setTryIndex] = useState(0)
 
-  const refresh = useCallback(async () => {
-    const [nextGoals, nextTasks, nextRecords] = await Promise.all([
-      listGoals(),
-      listTasks(),
-      listGachaRecords(4),
-    ])
-    setGoals(nextGoals)
-    setTasks(nextTasks)
-    setRecords(nextRecords)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 10000)
+    return () => clearInterval(timer)
   }, [])
 
-  useEffect(() => {
-    refresh()
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
-  }, [refresh])
+  const artSrc = tryIndex < candidates.length ? candidates[tryIndex] : ''
+  const name = profile?.nickname || '同学'
 
-  useEffect(() => {
-    if (!flash) return
-    const timer = setTimeout(() => setFlash(''), 2200)
-    return () => clearTimeout(timer)
-  }, [flash])
-
-  async function handleComplete(task) {
-    if (!user || completingId) return
-    setCompletingId(task.id)
-    setError('')
-
-    try {
-      const { energyGained, needsGacha } = await completeTask(user.id, task)
-
-      if (needsGacha) {
-        const result = await openGacha(user.id, 'heavy')
-        setGacha({ open: true, result })
-      } else if (energyGained > 0) {
-        setFlash(`元气 +${energyGained}`)
-      }
-
-      await Promise.all([refresh(), refreshProfile()])
-    } catch (err) {
-      setFlash(err.message)
-    } finally {
-      setCompletingId(null)
-    }
-  }
-
-  const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
-  const pending = tasks.filter((task) => !task.is_done)
-  const doneToday = tasks.filter(
-    (task) => task.is_done && task.done_at && new Date(task.done_at) >= startOfToday(),
-  )
-  const heavyPending = pending.filter((task) => task.type === 'heavy').length
+  const dateText = now.toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  })
+  const timeText = now.toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
 
   return (
-    <div className="animate-rise space-y-6">
-      <header>
-        <p className="text-sm text-ink-soft">{todayLabel}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-          {profile?.nickname ? `${profile.nickname}，今天也攒一点点` : '今天也攒一点点元气'}
-        </h1>
-      </header>
-
-      <EnergyMeter energy={profile?.energy ?? 0} />
-
-      {error && (
-        <p className="rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
+    <section
+      className="animate-rise relative flex min-h-[74vh] items-center justify-center overflow-hidden rounded-[32px] bg-gradient-to-br from-sun-soft via-cream to-[#ffdfb8] px-6 py-16 text-center shadow-[0_2px_0_#f0e3d6]"
+    >
+      {artSrc && (
+        <img
+          src={artSrc}
+          alt=""
+          aria-hidden
+          className="absolute inset-0 h-full w-full object-cover"
+          onError={() => setTryIndex((i) => i + 1)}
+        />
+      )}
+      {artSrc && (
+        <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/25 to-black/55" />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <section className="rounded-3xl border border-line bg-white p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="font-medium">今日待办</h2>
-            <Link to="/goals" className="text-sm text-ink-soft hover:text-ink">
-              去拆解 →
-            </Link>
-          </div>
+      <div className="relative max-w-2xl">
+        <p
+          className={`text-sm tracking-[0.22em] ${artSrc ? 'text-white/80' : 'text-ink-soft'}`}
+        >
+          {dateText}
+        </p>
 
-          {loading ? (
-            <p className="mt-6 text-sm text-ink-soft">正在读取…</p>
-          ) : pending.length === 0 && doneToday.length === 0 ? (
-            <div className="mt-6 flex flex-col items-center gap-3 py-8 text-center">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-cream text-xl">
-                🌱
-              </span>
-              <p className="text-sm text-ink-soft">
-                还没有事件。先去「目标」里拆出第一个小事件吧。
-              </p>
-            </div>
-          ) : (
-            <div className="mt-4 space-y-2">
-              {pending.map((task) => (
-                <TaskCard
-                  key={task.id}
-                  task={task}
-                  goalTitle={goalTitle(task.goal_id)}
-                  onComplete={() => handleComplete(task)}
-                  completing={completingId === task.id}
-                />
-              ))}
+        <h1
+          className={`mt-6 text-4xl font-semibold leading-tight tracking-tight sm:text-6xl ${
+            artSrc ? 'text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.35)]' : 'text-ink'
+          }`}
+        >
+          {greetingOf(now.getHours())}，{name}
+        </h1>
 
-              {pending.length === 0 && (
-                <p className="rounded-2xl bg-cream px-4 py-3 text-sm text-ink-soft">
-                  今天的事件都完成了。做点别的也很好，明天再来。
-                </p>
-              )}
-            </div>
-          )}
+        <p className={`mt-4 text-lg sm:text-2xl ${artSrc ? 'text-white/85' : 'text-ink-soft'}`}>
+          今天也攒一点点元气
+        </p>
 
-          {doneToday.length > 0 && (
-            <div className="mt-6">
-              <p className="text-xs text-ink-soft">今天已经完成 {doneToday.length} 件</p>
-              <div className="mt-2 space-y-2">
-                {doneToday.map((task) => (
-                  <TaskCard
-                    key={task.id}
-                    task={task}
-                    goalTitle={goalTitle(task.goal_id)}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section className="space-y-6">
-          <div className="rounded-3xl border border-line bg-white p-6">
-            <div className="flex items-center justify-between">
-              <h2 className="font-medium">最近获得</h2>
-              <Link to="/collection" className="text-xs text-ink-soft hover:text-ink">
-                图鉴 →
-              </Link>
-            </div>
-
-            {records.length === 0 ? (
-              <div className="mt-6 flex flex-col items-center gap-3 py-6 text-center">
-                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-cream text-xl">
-                  🎁
-                </span>
-                <p className="text-sm text-ink-soft">
-                  完成重事件会立刻开出一个盲盒，卡片会出现在这里。
-                </p>
-              </div>
-            ) : (
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                {records.map((record) => {
-                  const card = getCard(record.card_id)
-                  if (!card) return null
-                  return <CardFace key={record.id} card={card} />
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-3xl border border-line bg-white p-6">
-            <h2 className="font-medium">今天的节奏</h2>
-            <dl className="mt-4 space-y-3 text-sm">
-              <div className="flex items-baseline justify-between">
-                <dt className="text-ink-soft">待完成事件</dt>
-                <dd className="tabular-nums">{pending.length}</dd>
-              </div>
-              <div className="flex items-baseline justify-between">
-                <dt className="text-ink-soft">其中重事件</dt>
-                <dd className="tabular-nums">{heavyPending}</dd>
-              </div>
-              <div className="flex items-baseline justify-between">
-                <dt className="text-ink-soft">今日已完成</dt>
-                <dd className="tabular-nums">{doneToday.length}</dd>
-              </div>
-            </dl>
-            <p className="mt-4 text-xs text-ink-soft">
-              点圆圈就算完成。重事件会当场开盒，轻事件攒元气。
-            </p>
-          </div>
-        </section>
+        <p
+          className={`mt-10 text-5xl font-semibold tabular-nums sm:text-7xl ${
+            artSrc ? 'text-white' : 'text-ink'
+          }`}
+        >
+          {timeText}
+        </p>
       </div>
-
-      <GachaModal
-        open={gacha.open}
-        result={gacha.result}
-        onClose={() => setGacha({ open: false, result: null })}
-      />
-      <Toast text={flash} />
-    </div>
+    </section>
   )
 }
