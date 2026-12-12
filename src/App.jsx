@@ -1,0 +1,86 @@
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import NavBar from './components/NavBar'
+import { useAuth } from './context/AuthContext'
+import Login from './pages/Login'
+import Today from './pages/Today'
+import Goals from './pages/Goals'
+import Gacha from './pages/Gacha'
+import Collection from './pages/Collection'
+import Hut from './pages/Hut'
+import Stats from './pages/Stats'
+
+function Splash() {
+  return (
+    <div className="grid min-h-screen place-items-center">
+      <div className="flex flex-col items-center gap-3">
+        <span className="grid h-12 w-12 animate-float place-items-center rounded-2xl bg-sun text-xl text-white">
+          ☀
+        </span>
+        <p className="text-sm text-ink-soft">正在唤醒元气…</p>
+      </div>
+    </div>
+  )
+}
+
+function ProtectedLayout() {
+  const { session, loading } = useAuth()
+  if (loading) return <Splash />
+  if (!session) return <Navigate to="/login" replace />
+
+  return (
+    <>
+      <NavBar />
+      <main className="mx-auto w-full max-w-5xl px-5 pb-24 pt-8">
+        <Outlet />
+      </main>
+    </>
+  )
+}
+
+function ConfigNotice() {
+  return (
+    <div className="grid min-h-screen place-items-center px-5">
+      <div className="w-full max-w-md rounded-3xl border border-line bg-white p-7">
+        <h1 className="text-lg font-semibold">还差一步：连接 Supabase</h1>
+        <ol className="mt-4 space-y-2 text-sm leading-relaxed text-ink-soft">
+          <li>1. 在 supabase.com 新建一个免费项目。</li>
+          <li>2. 打开 SQL Editor，粘贴 supabase/schema.sql 并运行。</li>
+          <li>3. 复制项目 URL 和 anon public key 到 .env.local。</li>
+          <li>4. 重启 npm run dev。</li>
+        </ol>
+        <p className="mt-4 rounded-xl bg-sun-soft px-3 py-2 text-xs text-ink">
+          只需要 anon public key。service_role key 不要填、不要外传。
+        </p>
+      </div>
+    </div>
+  )
+}
+
+export default function App() {
+  const { session, loading, configured } = useAuth()
+
+  if (!configured) return <ConfigNotice />
+  if (loading) return <Splash />
+
+  return (
+    <div className="min-h-screen bg-cream text-ink">
+      <Routes>
+        <Route
+          path="/login"
+          element={session ? <Navigate to="/" replace /> : <Login />}
+        />
+
+        <Route element={<ProtectedLayout />}>
+          <Route path="/" element={<Today />} />
+          <Route path="/goals" element={<Goals />} />
+          <Route path="/gacha" element={<Gacha />} />
+          <Route path="/collection" element={<Collection />} />
+          <Route path="/hut" element={<Hut />} />
+          <Route path="/stats" element={<Stats />} />
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </div>
+  )
+}
