@@ -30,6 +30,19 @@ export async function ensureProfile(user) {
   return data
 }
 
+// 改用户名：只改动 nickname，其它字段不碰
+export async function updateNickname(userId, nickname) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ nickname })
+    .eq('id', userId)
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
+}
+
 // ---------------- 目标 ----------------
 
 export async function listGoals() {

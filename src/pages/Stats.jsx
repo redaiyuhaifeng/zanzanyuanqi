@@ -5,6 +5,7 @@ import {
   listEnergyLedger,
   listGachaRecords,
   listTasks,
+  updateNickname,
 } from '../lib/api'
 import {
   currentStreak,
@@ -16,13 +17,56 @@ import {
 import { TOTAL_CARDS } from '../data/cards'
 
 export default function Stats() {
-  const { profile } = useAuth()
+  const { profile, user, refreshProfile } = useAuth()
   const [tasks, setTasks] = useState([])
   const [checkins, setCheckins] = useState([])
   const [ledger, setLedger] = useState([])
   const [records, setRecords] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  const [name, setName] = useState('')
+  const [namePending, setNamePending] = useState(false)
+  const [nameMsg, setNameMsg] = useState('')
+  const [nameErr, setNameErr] = useState('')
+
+  // 默认就是登录账号（邮箱前缀），改过之后显示改后的
+  useEffect(() => {
+    setName(profile?.nickname ?? '')
+  }, [profile?.nickname])
+
+  async function handleSaveName(event) {
+    event.preventDefault()
+    if (!user || namePending) return
+
+    const next = name.trim().replace(/\s+/g, ' ')
+    setNameErr('')
+    setNameMsg('')
+
+    if (!next) {
+      setNameErr('用户名不能为空。')
+      return
+    }
+    if (next.length > 16) {
+      setNameErr('用户名最多 16 个字。')
+      return
+    }
+    if (next === profile?.nickname) {
+      setNameMsg('和现在一样，不用再保存。')
+      return
+    }
+
+    setNamePending(true)
+    try {
+      await updateNickname(user.id, next)
+      await refreshProfile()
+      setNameMsg('已保存，之后都用这个称呼。')
+    } catch (err) {
+      setNameErr(err.message)
+    } finally {
+      setNamePending(false)
+    }
+  }
 
   const load = useCallback(async () => {
     const [nextTasks, nextCheckins, nextLedger, nextRecords] = await Promise.all([
@@ -65,6 +109,41 @@ export default function Stats() {
           只和自己比。数字变小了也不代表你退步了。
         </p>
       </header>
+
+      <section className="rounded-3xl border border-line bg-white p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-medium">用户名</h2>
+          <p className="text-xs text-ink-soft">默认取登录账号，改完全站都这样称呼你</p>
+        </div>
+
+        <form onSubmit={handleSaveName} className="mt-4 flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={name}
+            maxLength={16}
+            onChange={(event) => {
+              setName(event.target.value)
+              setNameErr('')
+              setNameMsg('')
+            }}
+            placeholder="取一个你喜欢的名字"
+            className="min-w-0 flex-1 rounded-xl border border-line bg-cream px-3 py-2 text-sm text-ink outline-none transition-colors placeholder:text-ink-soft/60 focus:border-sun"
+          />
+          <button
+            type="submit"
+            disabled={namePending || !name.trim() || name.trim() === (profile?.nickname ?? '')}
+            className="rounded-xl bg-sun px-4 py-2 text-sm font-medium text-white transition-opacity duration-200 hover:opacity-90 disabled:opacity-40"
+          >
+            {namePending ? '保存中…' : '保存'}
+          </button>
+        </form>
+
+        {(nameErr || nameMsg) && (
+          <p className={`mt-2 text-xs ${nameErr ? 'text-berry' : 'text-mint'}`}>
+            {nameErr || nameMsg}
+          </p>
+        )}
+      </section>
 
       {error && (
         <p className="rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
