@@ -22,8 +22,12 @@ const PALETTE = LIGHT_ART
       softShadow: '[text-shadow:0_2px_10px_rgba(0,0,0,0.4)]',
     }
 
-// 时间用衬线体，贴近手账/日记本的质感
-const SERIF = { fontFamily: "'Georgia','Times New Roman','Songti SC','STSong',serif" }
+// 时间用衬线体，贴近手账质感；Cambria / Times 的数字是等高的 lining figures，
+// 不会像 Georgia 的旧式数字那样高低不齐
+const SERIF = {
+  fontFamily: "'Cambria','Times New Roman','Songti SC','STSong',serif",
+  fontVariantNumeric: 'lining-nums tabular-nums',
+}
 
 function greetingOf(hour) {
   if (hour < 5) return '夜深了'
@@ -100,7 +104,7 @@ export default function Today() {
         />
       )}
 
-      <div className="relative isolate max-w-2xl lg:-translate-x-8">
+      <div className="relative isolate mx-auto max-w-2xl">
         {/* 文字背后的白色径向晕染，把文字从画面里轻轻“托”起来 */}
         <div
           aria-hidden
