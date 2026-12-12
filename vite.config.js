@@ -21,7 +21,38 @@ function spaFallback() {
   }
 }
 
+// 封面背景是整页第一眼看到的东西：在 HTML 解析阶段就用 preload 抢跑，
+// 不必等 JS 执行、React 挂载后才开始下载
+function preloadCoverArt() {
+  let base = '/'
+  return {
+    name: 'preload-cover-art',
+    configResolved(config) {
+      base = config.base.endsWith('/') ? config.base : `${config.base}/`
+    },
+    transformIndexHtml() {
+      return [
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'preload',
+            as: 'image',
+            href: `${base}美术/背景/今日.png`,
+            fetchpriority: 'high',
+          },
+          injectTo: 'head-prepend',
+        },
+      ]
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
   base: mode === 'pages' ? '/zanzanyuanqi/' : '/',
-  plugins: [react(), tailwindcss(), ...(mode === 'pages' ? [spaFallback()] : [])],
+  plugins: [
+    react(),
+    tailwindcss(),
+    preloadCoverArt(),
+    ...(mode === 'pages' ? [spaFallback()] : []),
+  ],
 }))

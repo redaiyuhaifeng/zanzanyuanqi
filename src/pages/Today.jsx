@@ -44,11 +44,25 @@ export default function Today() {
   const [now, setNow] = useState(() => new Date())
   const candidates = useMemo(() => backgroundCandidates('今日'), [])
   const [tryIndex, setTryIndex] = useState(0)
+  const [retries, setRetries] = useState(0)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 10000)
     return () => clearInterval(timer)
   }, [])
+
+  // 几种格式都取不到时别就此放弃：等一会儿重来，避免一次网络抖动整页没背景
+  useEffect(() => {
+    if (tryIndex < candidates.length) return
+    if (retries >= 3) return
+
+    const timer = setTimeout(() => {
+      setRetries((n) => n + 1)
+      setTryIndex(0)
+    }, 2500)
+
+    return () => clearTimeout(timer)
+  }, [tryIndex, retries, candidates.length])
 
   const artSrc = tryIndex < candidates.length ? candidates[tryIndex] : ''
   const hasArt = Boolean(artSrc)
@@ -88,17 +102,15 @@ export default function Today() {
   }, [greetingText])
 
   return (
-    <section
-      className={[
-        'relative -mt-[3.75rem] flex min-h-[100dvh] w-full items-center justify-center overflow-hidden px-6 pb-16 pt-24 text-center',
-        hasArt ? '' : 'bg-gradient-to-br from-sun-soft via-cream to-[#ffdfb8]',
-      ].join(' ')}
-    >
+    <section className="relative -mt-[3.75rem] flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-gradient-to-br from-sun-soft via-cream to-[#ffdfb8] px-6 pb-16 pt-24 text-center">
       {hasArt && (
         <img
+          key={artSrc}
           src={artSrc}
           alt=""
           aria-hidden
+          fetchPriority="high"
+          decoding="async"
           className="absolute inset-0 h-full w-full animate-breathe object-cover motion-reduce:animate-none"
           onError={() => setTryIndex((i) => i + 1)}
         />
