@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { drawCard } from './gacha'
 import { ENERGY_THRESHOLD } from './constants'
+import { currentStreak, isoWeekKey, weekDoneCount } from './stats'
 
 export async function getProfile(userId) {
   const { data, error } = await supabase
@@ -214,4 +215,69 @@ export async function useRareTicket(userId) {
   if (error) throw error
 
   return openGacha(userId, 'ticket', { forceRare: true })
+}
+
+// ---------------- 统计与里程碑 ----------------
+
+export async function listCheckins() {
+  const { data, error } = await supabase
+    .from('checkins')
+    .select('*')
+    .order('done_at', { ascending: false })
+
+  if (error) throw error
+  return data ?? []
+}
+
+export async function listEnergyLedger() {
+  const { data, error } = await supabase
+    .from('energy_ledger')
+    .select('*')
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+  return data ?? []
+}
+
+// 里程碑奖励：连续打卡 ≥ 7 天，或本周完成 ≥ 5 件，每周最多领 1 张稀有券
+export async function claimMilestoneTicket(userId) {
+  const [profile, checkins, tasks] = await Promise.all([
+    getProfile(userId),
+    listCheckins(),
+    listTasks(),
+  ])
+
+  if (!profile) throw new Error('找不到个人信息')
+
+  const weekKey = isoWeekKey()
+  if (profile.last_ticket_week === weekKey) {
+    return { granted: false, message: '本周已经领过一张稀有券了，下周再来。' }
+  }
+
+  const streak = currentStreak(checkins)
+  const doneThisWeek = weekDoneCount(tasks)
+
+  if (streak < 7 && doneThisWeek < 5) {
+    return {
+      granted: false,
+      message: `连续打卡 ${streak}/7 天，或本周完成 ${doneThisWeek}/5 件，达成任一项就送券。`,
+    }
+  }
+
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      rare_tickets: (profile.rare_tickets ?? 0) + 1,
+      last_ticket_week: weekKey,
+    })
+    .eq('id', userId)
+
+  if (error) {
+    if (error.code === '42703') {
+      throw new Error('数据库还差一列：请在 Supabase SQL Editor 里运行 schema.sql 中的补列语句')
+    }
+    throw error
+  }
+
+  return { granted: true, message: '稀有券 +1，可以在图鉴页直接开盒。' }
 }

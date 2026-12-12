@@ -12,8 +12,12 @@ create table if not exists public.profiles (
   nickname text not null default '元气同学',
   energy integer not null default 0 check (energy >= 0),
   rare_tickets integer not null default 0 check (rare_tickets >= 0),
+  last_ticket_week text,
   created_at timestamptz not null default now()
 );
+
+-- 老库补列：里程碑领券的去重标记（周次，如 2026-W50）
+alter table public.profiles add column if not exists last_ticket_week text;
 
 -- ---------------------------------------------------------------
 -- 2. goals：目标
