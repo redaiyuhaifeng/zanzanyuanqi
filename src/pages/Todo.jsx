@@ -211,12 +211,16 @@ export default function Todo() {
           必须放在 animate-rise 容器外面，否则 transform 会让 fixed 相对容器定位。 */}
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-0 -z-10 bg-cover bg-center"
-        style={{ backgroundImage: `url(${backgroundUrl('打卡.jpg')})` }}
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
+        style={{
+          right: 'var(--lock-gutter, 0px)',
+          backgroundImage: `url(${backgroundUrl('打卡.jpg')})`,
+        }}
       />
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-0 -z-10 bg-gradient-to-b from-cream/65 via-cream/60 to-cream/75"
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-gradient-to-b from-cream/65 via-cream/60 to-cream/75"
+        style={{ right: 'var(--lock-gutter, 0px)' }}
       />
 
       <div className="mx-auto w-full max-w-5xl">

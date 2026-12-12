@@ -24,18 +24,24 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '',
       if (event.key === 'Escape') onClose()
     }
 
-    // 锁滚动会让滚动条消失、页面横向跳一下；补上等宽内边距让底层纹丝不动
+    // 锁滚动会让滚动条消失、视口变宽；除了给 body 补内边距，
+    // 还要把这个宽度告诉 fixed 背景层，否则背景会跟着重新缩放、看起来像抽了一下
     const gap = window.innerWidth - document.documentElement.clientWidth
     const previousOverflow = document.body.style.overflow
     const previousPadding = document.body.style.paddingRight
+    const previousGutter = document.documentElement.style.getPropertyValue('--lock-gutter')
 
     document.body.style.overflow = 'hidden'
-    if (gap > 0) document.body.style.paddingRight = `${gap}px`
+    if (gap > 0) {
+      document.body.style.paddingRight = `${gap}px`
+      document.documentElement.style.setProperty('--lock-gutter', `${gap}px`)
+    }
     window.addEventListener('keydown', onKey)
 
     return () => {
       document.body.style.overflow = previousOverflow
       document.body.style.paddingRight = previousPadding
+      document.documentElement.style.setProperty('--lock-gutter', previousGutter)
       window.removeEventListener('keydown', onKey)
     }
   }, [open, onClose])

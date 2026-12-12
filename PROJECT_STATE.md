@@ -68,6 +68,7 @@
 | 32 | 修复打卡背景整页看不见：根因是 `App.jsx` 外层 `bg-cream` 在绘制顺序上盖住 `-z-10` 背景层，已移除该背景色（body 已是米色）；薄纱改为上下渐变 | ✅ 2026-12-12 已上线 |
 | 33 | 打卡数据跟随账号：新增 `public.day_checkins`（主键 `(user_id, day)`，RLS 同名 4 条策略，只授权 `authenticated`）；`api.js` 增 `listDayCheckins` / `saveDayCheckin`；首次打卡 +2 元气 + `energy_ledger` 流水，重复编辑同日不重复加；`Todo.jsx` 去掉全部假数据与本地加数，改为读库 | ✅ 2026-12-12 已上线（待所有者跑 SQL 建表） |
 | 34 | 打卡元气粒子：确认后按 `getBoundingClientRect` 实测格子与元气条坐标，渲染一枚 fixed「+2」沿弧线飞入（0.86s），落地时元气条 `animate-land` 扩散暖光；`prefers-reduced-motion` 时跳过 | ✅ 2026-12-12 已上线 |
+| 35 | 修复打开打卡弹窗时背景「抽动」：锁滚动后滚动条消失、视口从 1265 变 1280，fixed 背景层被拉宽导致 `cover` 重新缩放。改为锁滚动时写入 `--lock-gutter`，背景层 `right: var(--lock-gutter, 0px)`，实测打开前后背景宽度恒定 1265px。导航栏是 sticky 在文档流内，不受此影响；Toast / 开盒弹窗均为 fixed 且不加锁，已确认不引起位移 | ✅ 2026-12-12 已上线 |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -192,7 +193,8 @@ npm run preview
 | 连续打卡 | 从今天往前逐日数，断一天即停；今天还没打卡时从昨天起数（不显示成 0） |
 | 打卡布局 | 桌面端左右分栏：右侧日历占约 2/3（主视觉，先看到），左侧 320px 当天面板（sticky）；移动端日历在前、面板在后 |
 | 点过去日期 | 只能查看当天记录（类型/备注），不能补签；面板上有「回到今天」，选中的格子给浅橙描边，今天仍是虚线呼吸 |
-| 页面背景层 | 用 `fixed inset-0 -z-10`，**祖先不能有 `bg-cream`**（会盖住负 z-index 背景），也不能放在有 transform 的动画容器内 |
+| 页面背景层 | 用 `fixed inset-y-0 left-0` + `right: var(--lock-gutter, 0px)`，**祖先不能有 `bg-cream`**（会盖住负 z-index 背景），也不能放在有 transform 的动画容器内 |
+| 锁滚动防抖动 | 弹窗打开时给 body 补滚动条等宽内边距，并把宽度写进 `--lock-gutter` 供 fixed 背景层使用；否则滚动条消失会让背景重新缩放，看起来像抽动 |
 | 每日打卡存储 | 表 `public.day_checkins`：`user_id + day` 复合主键，`type/label/note/energy_awarded`；一次打卡 +2 元气，只有首次插入给，同一天改内容不加分；打卡数据跨设备跟随账号 |
 | 打卡落位 | 打卡板块放 `/todo` 顶部，原「今日待办 / 最近获得 / 今日节奏」保留在日历下方，导航文案「待办」→「打卡」 |
 
