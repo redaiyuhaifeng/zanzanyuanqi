@@ -44,6 +44,7 @@ export default function Today() {
   const artSrc = tryIndex < candidates.length ? candidates[tryIndex] : ''
   const hasArt = Boolean(artSrc)
   const name = profile?.nickname || '同学'
+  const greetingText = `${greetingOf(now.getHours())}，${name}`
 
   const dateText = now.toLocaleDateString('zh-CN', {
     month: 'long',
@@ -55,6 +56,27 @@ export default function Today() {
     minute: '2-digit',
     hour12: false,
   })
+
+  // 招呼语打字机：匀速逐字出现，每次进入页面重播一次
+  const [typed, setTyped] = useState('')
+
+  useEffect(() => {
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    if (reduceMotion) {
+      setTyped(greetingText)
+      return undefined
+    }
+
+    setTyped('')
+    let cursor = 0
+    const timer = setInterval(() => {
+      cursor += 1
+      setTyped(greetingText.slice(0, cursor))
+      if (cursor >= greetingText.length) clearInterval(timer)
+    }, 130)
+
+    return () => clearInterval(timer)
+  }, [greetingText])
 
   return (
     <section
@@ -77,9 +99,13 @@ export default function Today() {
         <p className={`text-sm tracking-[0.22em] ${PALETTE.weak}`}>{dateText}</p>
 
         <h1
+          aria-label={greetingText}
           className={`mt-6 text-4xl font-semibold leading-tight tracking-tight sm:text-6xl lg:text-7xl ${PALETTE.main}`}
         >
-          {greetingOf(now.getHours())}，{name}
+          <span aria-hidden>{typed}</span>
+          <span aria-hidden className="invisible">
+            {greetingText.slice(typed.length)}
+          </span>
         </h1>
 
         <p className={`mt-4 text-lg sm:text-2xl ${PALETTE.sub}`}>今天也攒一点点元气</p>
