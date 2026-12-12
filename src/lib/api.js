@@ -26,3 +26,65 @@ export async function ensureProfile(user) {
   if (error) throw error
   return data
 }
+
+// ---------------- 目标 ----------------
+
+export async function listGoals() {
+  const { data, error } = await supabase
+    .from('goals')
+    .select('*')
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+  return data ?? []
+}
+
+export async function createGoal(userId, { title, type }) {
+  const { data, error } = await supabase
+    .from('goals')
+    .insert({ user_id: userId, title, type })
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
+}
+
+export async function deleteGoal(goalId) {
+  const { error } = await supabase.from('goals').delete().eq('id', goalId)
+  if (error) throw error
+}
+
+// ---------------- 事件（任务） ----------------
+
+export async function listTasks() {
+  const { data, error } = await supabase
+    .from('tasks')
+    .select('*')
+    .order('created_at', { ascending: true })
+
+  if (error) throw error
+  return data ?? []
+}
+
+export async function createTask(userId, { goalId, name, type, energyValue }) {
+  const { data, error } = await supabase
+    .from('tasks')
+    .insert({
+      user_id: userId,
+      goal_id: goalId,
+      name,
+      type,
+      energy_value: energyValue,
+    })
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
+}
+
+export async function deleteTask(taskId) {
+  const { error } = await supabase.from('tasks').delete().eq('id', taskId)
+  if (error) throw error
+}
