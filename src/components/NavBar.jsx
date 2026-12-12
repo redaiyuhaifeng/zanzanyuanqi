@@ -22,7 +22,7 @@ export default function NavBar() {
   return (
     <header
       className={[
-        'sticky top-0 z-30 border-b',
+        'sticky top-0 z-30 border-b transition-colors duration-200',
         overlay
           ? 'border-transparent bg-transparent'
           : 'border-line/80 bg-cream/85 backdrop-blur',

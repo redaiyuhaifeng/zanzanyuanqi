@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import NavBar from './components/NavBar'
 import { useAuth } from './context/AuthContext'
@@ -67,6 +68,17 @@ function ConfigNotice() {
   )
 }
 
+// 切换页面时把滚动位置归零，避免从滚动过的栏目进来时先看到错位再弹回
+function ScrollToTop() {
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
+  return null
+}
+
 export default function App() {
   const { session, loading, configured } = useAuth()
 
@@ -75,6 +87,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-cream text-ink">
+      <ScrollToTop />
       <Routes>
         <Route
           path="/login"

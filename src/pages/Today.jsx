@@ -59,7 +59,7 @@ export default function Today() {
   return (
     <section
       className={[
-        'relative -mt-[3.75rem] flex min-h-[100dvh] w-full animate-rise items-center justify-center overflow-hidden px-6 pb-16 pt-24 text-center',
+        'relative -mt-[3.75rem] flex min-h-[100dvh] w-full items-center justify-center overflow-hidden px-6 pb-16 pt-24 text-center',
         hasArt ? '' : 'bg-gradient-to-br from-sun-soft via-cream to-[#ffdfb8]',
       ].join(' ')}
     >
