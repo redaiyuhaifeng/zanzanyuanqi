@@ -9,7 +9,7 @@
 - 前端：React 19 + Vite 8 + Tailwind CSS 4（`@tailwindcss/vite`，无额外配置文件）
 - 路由：react-router-dom 7
 - 后端：Supabase 免费版（Auth + Postgres + RLS）
-- 部署：Cloudflare Pages
+- 部署：GitHub Pages（https://redaiyuhaifeng.github.io/zanzanyuanqi/）
 - 仓库：GitHub
 
 ## 本地运行
@@ -19,7 +19,7 @@ npm install
 npm run dev
 ```
 
-打开 http://localhost:5173 。生产构建：`npm run build`，产物在 `dist/`。
+打开 http://localhost:5173 。生产构建：`npm run build`，产物在 `dist/`。部署到 GitHub Pages 用 `npm run build:pages`（base 自动切到 `/zanzanyuanqi/` 并生成 `404.html` 兜底深链接）。
 
 ## 环境变量
 

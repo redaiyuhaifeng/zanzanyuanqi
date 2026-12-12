@@ -30,7 +30,7 @@
 - 总成本控制在 100 元以内，优先 0 元。任何可能产生费用的操作，必须先说明费用并得到确认。
 - 技术栈锁定：
   - 前端：React + Vite + Tailwind CSS
-  - 部署：Cloudflare Pages
+  - 部署：GitHub Pages（由 `gh-pages` 分支发布构建产物）
   - 认证与数据库：Supabase 免费版
   - 代码仓库：GitHub
 - 禁止擅自更换技术栈；禁止引入 Firebase、自建服务器、付费数据库、付费认证服务。
@@ -92,7 +92,15 @@
 | --- | --- |
 | 目标用户 | 大学生 |
 | 第一版形态 | Web 网站 |
-| 技术栈 | React + Vite + Tailwind CSS + Supabase + Cloudflare Pages + GitHub |
+| 技术栈 | React + Vite + Tailwind CSS + Supabase + GitHub Pages + GitHub |
 | 预算 | 接近零（≤100 元） |
 | 用途 | 课程期末考核作品 |
 | 核心机制 | 双轨制盲盒激励（轻事件攒元气 / 重事件立即开盒） |
+
+---
+
+## 九、修订记录
+
+| 日期 | 修改内容 | 依据 |
+| --- | --- | --- |
+| 2026-12-12 | 第三节「部署」与第八节技术栈：Cloudflare Pages → GitHub Pages | 所有者明确同意修改宪法；Cloudflare 跨境上传不可用，腾讯云 EdgeOne 免费版默认域名仅 3 小时带 token 预览（实测 401） |
