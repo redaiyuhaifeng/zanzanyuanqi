@@ -15,7 +15,8 @@
 - Cloudflare Pages：上传构建文件长期卡住（跨境限速），已放弃。
 - 腾讯云 EdgeOne Pages：2026-12-12 部署成功，但默认域名实测 401（免费版默认域名仅 3 小时带 token 预览），已放弃。
 - 现方案 **GitHub Pages**：线上地址 `https://redaiyuhaifeng.github.io/zanzanyuanqi/`，仓库已改 Public、Pages 已从 `gh-pages` 分支发布。2026-12-12 实测：首页 200、JS/CSS 200、深链接回退 404.html 生效。这属于修改宪法中的部署条款，**尚未得到「修改宪法」的明确指令，所以 `CONSTITUTION.md` 暂未改动**。
-- 待办：无。可选清理：删除 `smoke.*` 测试账号（含本轮验收新增的 `smoke.c.1212160211@example.com`、`smoke.d.1212160226@example.com`）。
+- 待办：无。可选清理：删除 `smoke.*` 测试账号（含 `smoke.c.1212160211@example.com`、`smoke.d.1212160226@example.com`、`demo01@zanzan-not-exist.test`）。
+- 登录事实（2026-12-12 实测）：`mailer_autoconfirm=true`，**注册不发送任何邮件**，邮箱只要格式合法即可（`@` + 域名），不存在的域名也能注册成功（`demo01@zanzan-not-exist.test` 200 直接拿到 session）；格式非法返回 400 `invalid format`；重复邮箱返回 422。
 
 ---
 
