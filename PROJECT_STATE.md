@@ -61,7 +61,7 @@
 | 25 | 封面招呼语改为匀速打字机（130ms/字），每次进入今日页重播；预留整行宽度防跳动，日期/时间等不受影响 | ✅ 2026-12-12 |
 | 26 | 封面背景加载优化：HTML 里 preload 抢跑 + `fetchpriority=high`，失败自动重试 3 轮（每 2.5s），渐变作为常驻底图避免白闪 | ✅ 2026-12-12 |
 | 27 | 封面图压缩：`今日.png`（1.3MB）转 `今日.jpg`（202KB，质量 92，1280×720 不变）；preload 后缀与运行时候选后缀同步改 jpg，原 PNG 移出 public 存于 `.tmp/源图/` | ✅ 2026-12-12 已上线 |
-| 28 | `/todo` 改版为「打卡」手账日历（基础版）：元气条去卡片框（`EnergyMeter` 新增 `flat`）、月度格轻倾斜 + 纸张投影 + 胶带、类型贴纸、今天虚线呼吸、不可补签、点今天滑出右侧抽屉（5 类型 + 50 字备注）、确认后贴纸上格并本地 +2 | ✅ 2026-12-12 已上线（数据仍为前端假数据） |
+| 28 | `/todo` 改版为「打卡」手账日历（基础版）：元气条去卡片框（`EnergyMeter` 新增 `flat`）、月度格轻倾斜 + 纸张投影 + 胶带、类型贴纸、今天虚线呼吸、不可补签、点今天弹出居中打卡弹窗（5 类型 + 自定义命名 + 50 字备注）、确认后贴纸上格并本地 +2 | ✅ 2026-12-12 已上线（数据仍为前端假数据） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -180,7 +180,8 @@ npm run preview
 | 部署 | **GitHub Pages**（2026-12-12 已由所有者确认修改宪法，见宪法第九节修订记录） |
 | 演示脚本 | 不做，由本人现场口头介绍 |
 | 打卡补签 | 不允许，只有当天那一格可点；历史格子只读，未来格子不可点 |
-| 打卡类型 | 学习 / 放松 / 锻炼 / 购物 / 自定义（emoji 贴纸），每次打卡 +2 元气 |
+| 打卡类型 | 学习 / 放松 / 锻炼 / 购物 / 自定义（emoji 贴纸），每次打卡 +2 元气；「自定义」必须自己命名（≤8 字），命名后贴纸仍用 ✨，名称显示在悬停便签与无障碍标签里 |
+| 打卡交互 | 居中弹窗（不是右侧抽屉），「确认打卡」固定在弹窗底部，始终可见；未选类型 / 自定义未命名时按钮置灰 |
 | 打卡落位 | 打卡板块放 `/todo` 顶部，原「今日待办 / 最近获得 / 今日节奏」保留在日历下方，导航文案「待办」→「打卡」 |
 
 ---
@@ -212,7 +213,7 @@ npm run preview
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  App.jsx  index.css
-   ├─ components/ NavBar  EnergyMeter  TaskCard  CardFace  GachaModal  Toast  CheckinCalendar  CheckinDrawer
+   ├─ components/ NavBar  EnergyMeter  TaskCard  CardFace  GachaModal  Toast  CheckinCalendar  CheckinModal
    ├─ context/AuthContext.jsx
    ├─ data/cards.js
    ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js

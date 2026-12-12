@@ -1,4 +1,4 @@
-import { monthGrid, startOfDay, tiltOf, toKey, typeOf, WEEK_LABELS } from '../lib/checkin'
+import { checkinName, monthGrid, startOfDay, tiltOf, toKey, typeOf, WEEK_LABELS } from '../lib/checkin'
 
 // 手账胶带：斜贴的米色纸带 + 细白条纹
 const tapeStyle = {
@@ -85,7 +85,7 @@ export default function CheckinCalendar({ checkins = {}, onPickToday, monthDate 
                     type="button"
                     disabled={!isToday}
                     onClick={isToday ? onPickToday : undefined}
-                    aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${type?.label || ''}` : ''}`}
+                    aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${checkinName(info)}` : ''}`}
                     style={{ transform: `rotate(${tiltOf(date.getDate())}deg)` }}
                     className={`flex h-full w-full flex-col rounded-[14px] px-1.5 py-1 text-left shadow-[0_1px_1px_rgba(122,106,96,0.08),0_8px_14px_-11px_rgba(122,106,96,0.5)] transition duration-200 ${frame} ${surface} ${
                       isToday ? 'cursor-pointer hover:-translate-y-0.5' : 'cursor-default'
@@ -118,7 +118,7 @@ export default function CheckinCalendar({ checkins = {}, onPickToday, monthDate 
                           } ${alignRight ? 'right-4' : 'left-1/2 -translate-x-1/2'}`}
                         />
                         <span className="block text-[11px] font-medium">
-                          {type.icon} {type.label}
+                          {type.icon} {checkinName(info)}
                         </span>
                         <span className="mt-1 block line-clamp-3 text-[11px] leading-snug text-ink-soft">
                           {info.note || '这天没写备注'}

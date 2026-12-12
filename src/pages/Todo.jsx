@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import EnergyMeter from '../components/EnergyMeter'
 import CheckinCalendar from '../components/CheckinCalendar'
-import CheckinDrawer from '../components/CheckinDrawer'
+import CheckinModal from '../components/CheckinModal'
 import TaskCard from '../components/TaskCard'
 import GachaModal from '../components/GachaModal'
 import Toast from '../components/Toast'
@@ -63,7 +63,7 @@ export default function Todo() {
 
   // 打卡先走前端状态；+2 的元气也只是本地演示加数，刷新后会回到数据库里的真实值
   const [checkins, setCheckins] = useState(demoCheckins)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
   const [localBonus, setLocalBonus] = useState(0)
   const todayKey = toKey(new Date())
 
@@ -113,11 +113,11 @@ export default function Todo() {
     }
   }
 
-  function handleCheckin({ type, note }) {
+  function handleCheckin({ type, label, note }) {
     const already = Boolean(checkins[todayKey])
-    setCheckins((prev) => ({ ...prev, [todayKey]: { type, note } }))
+    setCheckins((prev) => ({ ...prev, [todayKey]: { type, label, note } }))
     if (!already) setLocalBonus((value) => value + 2)
-    setDrawerOpen(false)
+    setModalOpen(false)
     setFlash(already ? '今天的手账换了一页' : '元气 +2')
   }
 
@@ -148,7 +148,7 @@ export default function Todo() {
         <EnergyMeter energy={(profile?.energy ?? 0) + localBonus} flat />
       </div>
 
-      <CheckinCalendar checkins={checkins} onPickToday={() => setDrawerOpen(true)} />
+      <CheckinCalendar checkins={checkins} onPickToday={() => setModalOpen(true)} />
 
       <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-1">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sun-soft text-lg">
@@ -279,9 +279,9 @@ export default function Todo() {
         </section>
       </div>
 
-      <CheckinDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+      <CheckinModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
         onConfirm={handleCheckin}
         dateLabel={todayLabel}
       />

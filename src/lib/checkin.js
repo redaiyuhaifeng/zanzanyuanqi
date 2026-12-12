@@ -11,6 +11,11 @@ export const CHECKIN_TYPES = [
 
 export const typeOf = (id) => CHECKIN_TYPES.find((type) => type.id === id)
 
+// 展示名：自定义类型用用户自己起的名字，其余用类型名
+export const checkinName = (info) => info?.label?.trim() || typeOf(info?.type)?.label || ''
+
+export const CUSTOM_LABEL_MAX = 8
+
 // 本地时区的日期键，避免 toISOString 的 UTC 偏移把日期算错
 export function toKey(date) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
