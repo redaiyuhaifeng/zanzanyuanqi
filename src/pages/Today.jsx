@@ -2,8 +2,18 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import EnergyMeter from '../components/EnergyMeter'
 import TaskCard from '../components/TaskCard'
+import GachaModal from '../components/GachaModal'
+import Toast from '../components/Toast'
+import CardFace from '../components/CardFace'
 import { useAuth } from '../context/AuthContext'
-import { listGoals, listTasks } from '../lib/api'
+import {
+  completeTask,
+  listGachaRecords,
+  listGoals,
+  listTasks,
+  openGacha,
+} from '../lib/api'
+import { getCard } from '../data/cards'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -18,16 +28,25 @@ function startOfToday() {
 }
 
 export default function Today() {
-  const { profile } = useAuth()
+  const { user, profile, refreshProfile } = useAuth()
   const [goals, setGoals] = useState([])
   const [tasks, setTasks] = useState([])
+  const [records, setRecords] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [completingId, setCompletingId] = useState(null)
+  const [gacha, setGacha] = useState({ open: false, result: null })
+  const [flash, setFlash] = useState('')
 
   const refresh = useCallback(async () => {
-    const [nextGoals, nextTasks] = await Promise.all([listGoals(), listTasks()])
+    const [nextGoals, nextTasks, nextRecords] = await Promise.all([
+      listGoals(),
+      listTasks(),
+      listGachaRecords(4),
+    ])
     setGoals(nextGoals)
     setTasks(nextTasks)
+    setRecords(nextRecords)
   }, [])
 
   useEffect(() => {
@@ -35,6 +54,35 @@ export default function Today() {
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
   }, [refresh])
+
+  useEffect(() => {
+    if (!flash) return
+    const timer = setTimeout(() => setFlash(''), 2200)
+    return () => clearTimeout(timer)
+  }, [flash])
+
+  async function handleComplete(task) {
+    if (!user || completingId) return
+    setCompletingId(task.id)
+    setError('')
+
+    try {
+      const { energyGained, needsGacha } = await completeTask(user.id, task)
+
+      if (needsGacha) {
+        const result = await openGacha(user.id, 'heavy')
+        setGacha({ open: true, result })
+      } else if (energyGained > 0) {
+        setFlash(`元气 +${energyGained}`)
+      }
+
+      await Promise.all([refresh(), refreshProfile()])
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setCompletingId(null)
+    }
+  }
 
   const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
   const pending = tasks.filter((task) => !task.is_done)
@@ -85,6 +133,8 @@ export default function Today() {
                   key={task.id}
                   task={task}
                   goalTitle={goalTitle(task.goal_id)}
+                  onComplete={() => handleComplete(task)}
+                  completing={completingId === task.id}
                 />
               ))}
 
@@ -114,15 +164,31 @@ export default function Today() {
 
         <section className="space-y-6">
           <div className="rounded-3xl border border-line bg-white p-6">
-            <h2 className="font-medium">最近获得</h2>
-            <div className="mt-6 flex flex-col items-center gap-3 py-6 text-center">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-cream text-xl">
-                🎁
-              </span>
-              <p className="text-sm text-ink-soft">
-                完成重事件会立刻开出一个盲盒，卡片会出现在这里。
-              </p>
+            <div className="flex items-center justify-between">
+              <h2 className="font-medium">最近获得</h2>
+              <Link to="/collection" className="text-xs text-ink-soft hover:text-ink">
+                图鉴 →
+              </Link>
             </div>
+
+            {records.length === 0 ? (
+              <div className="mt-6 flex flex-col items-center gap-3 py-6 text-center">
+                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-cream text-xl">
+                  🎁
+                </span>
+                <p className="text-sm text-ink-soft">
+                  完成重事件会立刻开出一个盲盒，卡片会出现在这里。
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                {records.map((record) => {
+                  const card = getCard(record.card_id)
+                  if (!card) return null
+                  return <CardFace key={record.id} card={card} />
+                })}
+              </div>
+            )}
           </div>
 
           <div className="rounded-3xl border border-line bg-white p-6">
@@ -142,11 +208,18 @@ export default function Today() {
               </div>
             </dl>
             <p className="mt-4 text-xs text-ink-soft">
-              打卡与开盒会在下一步接入，现在的圆圈还不能点。
+              点圆圈就算完成。重事件会当场开盒，轻事件攒元气。
             </p>
           </div>
         </section>
       </div>
+
+      <GachaModal
+        open={gacha.open}
+        result={gacha.result}
+        onClose={() => setGacha({ open: false, result: null })}
+      />
+      <Toast text={flash} />
     </div>
   )
 }
