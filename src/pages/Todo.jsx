@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import EnergyMeter from '../components/EnergyMeter'
 import CheckinCalendar from '../components/CheckinCalendar'
@@ -59,6 +59,19 @@ export default function Todo() {
   const todayKey = toKey(new Date())
   // 左侧面板当前看的是哪一天，默认今天
   const [selectedKey, setSelectedKey] = useState(todayKey)
+
+  // 元气 +2 粒子的飞行参数与落地涟漪
+  const energyRef = useRef(null)
+  const timersRef = useRef([])
+  const [flight, setFlight] = useState(null)
+  const [energyPulse, setEnergyPulse] = useState(false)
+
+  useEffect(
+    () => () => {
+      timersRef.current.forEach(clearTimeout)
+    },
+    [],
+  )
 
   const refresh = useCallback(async () => {
     const [nextGoals, nextTasks, nextRecords] = await Promise.all([
@@ -124,6 +137,33 @@ export default function Todo() {
     }
   }
 
+  // 从今天的格子飞出一个「+2」，落到顶部元气条上
+  function flyEnergy() {
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    if (reduceMotion) return
+
+    const cell = document.querySelector(`[data-day="${todayKey}"]`)
+    const meter = energyRef.current
+    if (!cell || !meter) return
+
+    const from = cell.getBoundingClientRect()
+    const to = meter.getBoundingClientRect()
+    const startX = from.left + from.width / 2
+    const startY = from.top + from.height / 2
+
+    setFlight({
+      id: Date.now(),
+      x: startX,
+      y: startY,
+      dx: to.left + 30 - startX,
+      dy: to.top + 34 - startY,
+    })
+
+    timersRef.current.push(setTimeout(() => setEnergyPulse(true), 640))
+    timersRef.current.push(setTimeout(() => setEnergyPulse(false), 1200))
+    timersRef.current.push(setTimeout(() => setFlight(null), 900))
+  }
+
   async function handleCheckin({ type, label, note }) {
     if (!user || saving) return
     setSaving(true)
@@ -141,6 +181,7 @@ export default function Todo() {
       setModalOpen(false)
       await refreshProfile()
 
+      if (created) flyEnergy()
       setFlash(created ? `元气 +${energyGained}` : '今天的手账换了一页')
     } catch (err) {
       setFlash(err.message)
@@ -191,7 +232,9 @@ export default function Todo() {
         </header>
 
         <div className="animate-rise mt-5">
-          <EnergyMeter energy={profile?.energy ?? 0} flat />
+          <div ref={energyRef} className={`rounded-2xl ${energyPulse ? 'animate-land' : ''}`}>
+            <EnergyMeter energy={profile?.energy ?? 0} flat />
+          </div>
         </div>
 
         {error && (
@@ -425,6 +468,23 @@ export default function Todo() {
         result={gacha.result}
         onClose={() => setGacha({ open: false, result: null })}
       />
+
+      {flight && (
+        <span
+          key={flight.id}
+          aria-hidden
+          className="pointer-events-none fixed z-[60] animate-fly select-none text-2xl font-semibold text-sun drop-shadow-[0_2px_6px_rgba(245,158,66,0.35)]"
+          style={{
+            left: flight.x,
+            top: flight.y,
+            '--fly-x': `${flight.dx}px`,
+            '--fly-y': `${flight.dy}px`,
+          }}
+        >
+          +2
+        </span>
+      )}
+
       <Toast text={flash} />
     </>
   )

@@ -82,6 +82,7 @@ export default function CheckinCalendar({
                     onClick={clickable ? () => onSelect?.(key) : undefined}
                     aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${checkinName(info)}` : ''}`}
                     aria-current={isSelected ? 'true' : undefined}
+                    data-day={key}
                     style={{ transform: `rotate(${tiltOf(date.getDate())}deg)` }}
                     className={`flex h-full w-full flex-col rounded-[14px] px-1.5 py-1 text-left shadow-[0_1px_1px_rgba(122,106,96,0.08),0_8px_14px_-11px_rgba(122,106,96,0.45)] transition duration-200 ${frame} ${glowRing} ${
                       clickable

@@ -22,6 +22,39 @@
   --animate-glow: glow 3.6s ease-in-out infinite;
   --animate-sticker: sticker-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-fade: fade 0.26s ease-out both;
+  --animate-fly: fly 0.86s cubic-bezier(0.4, 0, 0.25, 1) forwards;
+  --animate-land: land 0.55s ease-out;
+
+  /* 元气 +2 从日历格子飞到顶部进度条：--fly-x / --fly-y 由组件按实测坐标写入 */
+  @keyframes fly {
+    0% {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(0.55);
+    }
+    18% {
+      opacity: 1;
+      transform: translate(-50%, -72%) scale(1.18);
+    }
+    55% {
+      opacity: 1;
+      transform: translate(calc(-50% + var(--fly-x) * 0.55), calc(-50% + var(--fly-y) * 0.55 - 40px))
+        scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(calc(-50% + var(--fly-x)), calc(-50% + var(--fly-y))) scale(0.45);
+    }
+  }
+
+  /* 落地后元气条扩散一圈暖光 */
+  @keyframes land {
+    0% {
+      box-shadow: 0 0 0 0 rgba(245, 158, 66, 0.45);
+    }
+    100% {
+      box-shadow: 0 0 0 16px rgba(245, 158, 66, 0);
+    }
+  }
 
   /* 左侧面板换天时只做透明度过渡，不位移，避免闪一下 */
   @keyframes fade {
