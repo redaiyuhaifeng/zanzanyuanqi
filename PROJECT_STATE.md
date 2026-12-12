@@ -66,6 +66,7 @@
 | 30 | 打卡弹窗优化：去掉灰幕（底层不变灰）、打开时补滚动条等宽内边距消除横向抖动、`translate-y + scale` 260ms 缓入；新增「已连续打卡 N 天」（从今天往前数，今天未打卡则从昨天起数） | ✅ 2026-12-12 已上线 |
 | 31 | 打卡页改为左右布局：右日历（约 2/3 宽，主视觉）+ 左当天面板（320px，默认今天/待办/最近获得/节奏/连续天数）；点过去任意一天切换为那天的只读记录，切换只用 260ms 透明度淡入；删掉日历胶带装饰 | ✅ 2026-12-12 已上线 |
 | 32 | 修复打卡背景整页看不见：根因是 `App.jsx` 外层 `bg-cream` 在绘制顺序上盖住 `-z-10` 背景层，已移除该背景色（body 已是米色）；薄纱改为上下渐变 | ✅ 2026-12-12 已上线 |
+| 33 | 打卡数据跟随账号：新增 `public.day_checkins`（主键 `(user_id, day)`，RLS 同名 4 条策略，只授权 `authenticated`）；`api.js` 增 `listDayCheckins` / `saveDayCheckin`；首次打卡 +2 元气 + `energy_ledger` 流水，重复编辑同日不重复加；`Todo.jsx` 去掉全部假数据与本地加数，改为读库 | ✅ 2026-12-12 已上线（待所有者跑 SQL 建表） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -156,8 +157,8 @@ npm run preview
 
 | 优先级 | 事项 | 现状 / 下一步 |
 | --- | --- | --- |
-| 高 | **打卡：元气粒子动效** | 2026-12-12 交付的是基础版（抽屉 → 贴纸 → 本地 +2 + Toast）。下一步：确认后从格子飞出橘色「+2」飘进顶部元气条 |
-| 高 | **打卡：接真实后端** | `src/pages/Todo.jsx` 里 `checkins` 用 `demoCheckins()` 假数据、`localBonus` 只在前端加数，**刷新即回到数据库真值**。需要新表 `checkins(user_id, date, type, note)` + RLS + 唯一索引（user_id,date），并把 +2 真正写进 `profiles.energy` |
+| 高 | **打卡：元气粒子动效** | 目前确认后会弹「元气 +2」提示并刷新元气条。下一步：从格子飞出橘色「+2」数字飘进顶部元气条 |
+| ✅ | ~~打卡：接真实后端~~ | 2026-12-12 完成：新增 `public.day_checkins`（主键 user_id+day，RLS 只读写自己的），`api.js` 增 `listDayCheckins` / `saveDayCheckin`；首次打卡 +2 元气并记 `energy_ledger`，改同一天不再加。**代码已上线，但所有者必须在 Supabase 重跑一次 `supabase/schema.sql` 建表，否则页面顶部会提示「打卡还差一张表」** |
 | 中 | 打卡：小元半身治愈插图 | 统计句左侧现用 🌱 圆形占位，需要一张透明背景半身 PNG（放 `public/美术/图标/`） |
 | 中 | 打卡：悬停便利贴自测 | 已实现（悬停已打卡格子出便签 + 尖角，靠右两列左对齐、末两行向上翻）。所有者需鼠标实测小屏是否被裁 |
 | 高 | ~~**封面图压缩**~~ | ✅ 2026-12-12 完成：`public/美术/背景/今日.jpg`（202KB，质量 92）。原 `今日.png` 已移出 public 存于 `.tmp/源图/`，`vite.config.js` preload 与 `Today.jsx` 候选后缀均已改为 jpg |
@@ -191,6 +192,7 @@ npm run preview
 | 打卡布局 | 桌面端左右分栏：右侧日历占约 2/3（主视觉，先看到），左侧 320px 当天面板（sticky）；移动端日历在前、面板在后 |
 | 点过去日期 | 只能查看当天记录（类型/备注），不能补签；面板上有「回到今天」，选中的格子给浅橙描边，今天仍是虚线呼吸 |
 | 页面背景层 | 用 `fixed inset-0 -z-10`，**祖先不能有 `bg-cream`**（会盖住负 z-index 背景），也不能放在有 transform 的动画容器内 |
+| 每日打卡存储 | 表 `public.day_checkins`：`user_id + day` 复合主键，`type/label/note/energy_awarded`；一次打卡 +2 元气，只有首次插入给，同一天改内容不加分；打卡数据跨设备跟随账号 |
 | 打卡落位 | 打卡板块放 `/todo` 顶部，原「今日待办 / 最近获得 / 今日节奏」保留在日历下方，导航文案「待办」→「打卡」 |
 
 ---
@@ -218,7 +220,7 @@ npm run preview
 ├─ public/_redirects
 ├─ public/美术/  卡面/ 背景（今日.jpg 封面、打卡.jpg 打卡页）/ 图标/ 小屋/（图片用中文文件名，放进去自动生效）
 ├─ scripts/deploy-pages.mjs  一键发布（npm run deploy:pages）
-├─ supabase/schema.sql
+├─ supabase/schema.sql   全库结构与 RLS（可重复执行；新增 day_checkins 后需重跑一次）
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  App.jsx  index.css

@@ -81,6 +81,23 @@ create table if not exists public.gacha_records (
 );
 
 -- ---------------------------------------------------------------
+-- 7. day_checkins：每日打卡（手账日历的数据源）
+--    一人一天只能有一条，主键 (user_id, day) 天然去重
+--    type 存打卡类型的 id，label 只有「自定义」才会填
+-- ---------------------------------------------------------------
+create table if not exists public.day_checkins (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day date not null,
+  type text not null check (type in ('study', 'relax', 'move', 'shop', 'custom')),
+  label text check (label is null or char_length(label) between 1 and 8),
+  note text check (note is null or char_length(note) <= 50),
+  energy_awarded integer not null default 2,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, day)
+);
+
+-- ---------------------------------------------------------------
 -- 索引
 -- ---------------------------------------------------------------
 create index if not exists goals_user_idx on public.goals (user_id, created_at desc);
@@ -89,6 +106,7 @@ create index if not exists tasks_goal_idx on public.tasks (goal_id);
 create index if not exists checkins_user_time_idx on public.checkins (user_id, done_at desc);
 create index if not exists gacha_user_time_idx on public.gacha_records (user_id, created_at desc);
 create index if not exists ledger_user_time_idx on public.energy_ledger (user_id, created_at desc);
+create index if not exists day_checkins_user_day_idx on public.day_checkins (user_id, day desc);
 
 -- ---------------------------------------------------------------
 -- 行级安全：每个用户只能读写自己的行
@@ -99,6 +117,7 @@ alter table public.tasks enable row level security;
 alter table public.checkins enable row level security;
 alter table public.energy_ledger enable row level security;
 alter table public.gacha_records enable row level security;
+alter table public.day_checkins enable row level security;
 
 -- profiles：用 id 对齐 auth.uid()
 drop policy if exists profiles_select_own on public.profiles;
@@ -122,7 +141,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['goals', 'tasks', 'checkins', 'energy_ledger', 'gacha_records']
+  foreach t in array array['goals', 'tasks', 'checkins', 'energy_ledger', 'gacha_records', 'day_checkins']
   loop
     execute format('drop policy if exists %I on public.%I', t || '_select_own', t);
     execute format(
@@ -198,5 +217,6 @@ grant select, insert, update, delete on
   public.tasks,
   public.checkins,
   public.energy_ledger,
-  public.gacha_records
+  public.gacha_records,
+  public.day_checkins
 to authenticated;

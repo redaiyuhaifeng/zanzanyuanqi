@@ -153,6 +153,70 @@ export async function completeTask(userId, task) {
   return { energy, energyGained, needsGacha: task.type === 'heavy' }
 }
 
+// ---------------- 每日打卡（手账日历） ----------------
+
+// 只取日历要用的字段，按日期升序；RLS 保证只拿到自己的
+export async function listDayCheckins() {
+  const { data, error } = await supabase
+    .from('day_checkins')
+    .select('day, type, label, note')
+    .order('day', { ascending: true })
+
+  if (error) throw error
+  return data ?? []
+}
+
+// 一天只允许一条：已存在就覆盖（不再加元气），首次打卡才 +2 元气并记流水
+export async function saveDayCheckin(userId, { day, type, label, note }) {
+  const { data: existing, error: findError } = await supabase
+    .from('day_checkins')
+    .select('day')
+    .eq('user_id', userId)
+    .eq('day', day)
+    .maybeSingle()
+
+  if (findError) throw findError
+
+  const payload = { type, label: label || null, note: note || null }
+
+  if (existing) {
+    const { error } = await supabase
+      .from('day_checkins')
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      .eq('user_id', userId)
+      .eq('day', day)
+
+    if (error) throw error
+    return { created: false, energyGained: 0 }
+  }
+
+  const { error: insertError } = await supabase
+    .from('day_checkins')
+    .insert({ user_id: userId, day, ...payload, energy_awarded: 2 })
+
+  if (insertError) throw insertError
+
+  // 和完成事件一样：先记元气流水，再更新元气总量
+  const profile = await getProfile(userId)
+  const energy = (profile?.energy ?? 0) + 2
+
+  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
+    user_id: userId,
+    delta: 2,
+    reason: 'checkin',
+    note: '每日打卡',
+  })
+  if (ledgerError) throw ledgerError
+
+  const { error: profileError } = await supabase
+    .from('profiles')
+    .update({ energy })
+    .eq('id', userId)
+  if (profileError) throw profileError
+
+  return { created: true, energyGained: 2, energy }
+}
+
 // ---------------- 开盒 ----------------
 
 export async function listGachaRecords(limit = null) {

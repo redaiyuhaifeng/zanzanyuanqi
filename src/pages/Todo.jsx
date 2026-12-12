@@ -10,10 +10,12 @@ import CardFace from '../components/CardFace'
 import { useAuth } from '../context/AuthContext'
 import {
   completeTask,
+  listDayCheckins,
   listGachaRecords,
   listGoals,
   listTasks,
   openGacha,
+  saveDayCheckin,
 } from '../lib/api'
 import { getCard } from '../data/cards'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
@@ -32,26 +34,6 @@ const dayLabel = (key) =>
     weekday: 'long',
   })
 
-// 演示用假打卡：接真实数据前，先让日历上有几张贴纸可看。
-// 接后端时把 useState(demoCheckins) 改成 useState({})，并删掉本函数。
-function demoCheckins() {
-  const now = new Date()
-  const picks = [
-    [2, 'study', '背了 40 个单词，图书馆四楼靠窗那排'],
-    [4, 'move', '绕操场跑了两公里，风很大'],
-    [7, 'relax', ''],
-    [9, 'study', '把这周的实验报告写完了'],
-    [11, 'shop', '买了块新橡皮，顺便奖励自己一杯奶茶'],
-  ]
-
-  const result = {}
-  for (const [day, type, note] of picks) {
-    if (day >= now.getDate()) continue
-    result[toKey(new Date(now.getFullYear(), now.getMonth(), day))] = { type, note }
-  }
-  return result
-}
-
 function startOfToday() {
   const date = new Date()
   date.setHours(0, 0, 0, 0)
@@ -69,10 +51,11 @@ export default function Todo() {
   const [gacha, setGacha] = useState({ open: false, result: null })
   const [flash, setFlash] = useState('')
 
-  // 打卡先走前端状态；+2 的元气也只是本地演示加数，刷新后会回到数据库里的真实值
-  const [checkins, setCheckins] = useState(demoCheckins)
+  // 打卡数据来自数据库，跟着账号走
+  const [checkins, setCheckins] = useState({})
+  const [checkinsLoading, setCheckinsLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
-  const [localBonus, setLocalBonus] = useState(0)
+  const [saving, setSaving] = useState(false)
   const todayKey = toKey(new Date())
   // 左侧面板当前看的是哪一天，默认今天
   const [selectedKey, setSelectedKey] = useState(todayKey)
@@ -86,6 +69,24 @@ export default function Todo() {
     setGoals(nextGoals)
     setTasks(nextTasks)
     setRecords(nextRecords)
+
+    // 打卡单独兜底：表还没建时不该把整页拖垮，给一句能照做的提示
+    try {
+      const rows = await listDayCheckins()
+      setCheckins(
+        Object.fromEntries(
+          rows.map((row) => [row.day, { type: row.type, label: row.label, note: row.note }]),
+        ),
+      )
+    } catch (err) {
+      if (err?.code === '42P01' || /relation .* does not exist/i.test(err?.message || '')) {
+        setError('打卡还差一张表：请在 Supabase → SQL Editor 里重新运行 supabase/schema.sql（可重复执行）')
+      } else {
+        setError(`打卡数据读取失败：${err.message}`)
+      }
+    } finally {
+      setCheckinsLoading(false)
+    }
   }, [])
 
   useEffect(() => {
@@ -123,13 +124,29 @@ export default function Todo() {
     }
   }
 
-  function handleCheckin({ type, label, note }) {
-    const already = Boolean(checkins[todayKey])
-    setCheckins((prev) => ({ ...prev, [todayKey]: { type, label, note } }))
-    if (!already) setLocalBonus((value) => value + 2)
-    setSelectedKey(todayKey)
-    setModalOpen(false)
-    setFlash(already ? '今天的手账换了一页' : '元气 +2')
+  async function handleCheckin({ type, label, note }) {
+    if (!user || saving) return
+    setSaving(true)
+
+    try {
+      const { created, energyGained } = await saveDayCheckin(user.id, {
+        day: todayKey,
+        type,
+        label,
+        note,
+      })
+
+      setCheckins((prev) => ({ ...prev, [todayKey]: { type, label, note } }))
+      setSelectedKey(todayKey)
+      setModalOpen(false)
+      await refreshProfile()
+
+      setFlash(created ? `元气 +${energyGained}` : '今天的手账换了一页')
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setSaving(false)
+    }
   }
 
   const monthPrefix = todayKey.slice(0, 7)
@@ -174,7 +191,7 @@ export default function Todo() {
         </header>
 
         <div className="animate-rise mt-5">
-          <EnergyMeter energy={(profile?.energy ?? 0) + localBonus} flat />
+          <EnergyMeter energy={profile?.energy ?? 0} flat />
         </div>
 
         {error && (
@@ -365,6 +382,7 @@ export default function Todo() {
             </div>
 
             <div className="mt-5 space-y-1">
+              {checkinsLoading && <p className="text-[11px] text-ink-soft">正在读取打卡记录…</p>}
               {streak > 0 && (
                 <p className="text-sm font-medium">
                   已连续打卡 <span className="tabular-nums text-sun">{streak}</span> 天
@@ -399,6 +417,7 @@ export default function Todo() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         onConfirm={handleCheckin}
+        busy={saving}
         dateLabel={todayLabel}
       />
       <GachaModal

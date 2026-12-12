@@ -4,7 +4,7 @@ import { CHECKIN_TYPES } from '../lib/checkin'
 const MAX_NOTE = 50
 const MAX_LABEL = 8
 
-export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '' }) {
+export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '', busy = false }) {
   const [type, setType] = useState('')
   const [label, setLabel] = useState('')
   const [note, setNote] = useState('')
@@ -45,7 +45,7 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '' 
   const ready = Boolean(type) && !customMissing
 
   function handleConfirm() {
-    if (!ready) return
+    if (!ready || busy) return
     onConfirm({
       type,
       label: type === 'custom' ? label.trim().slice(0, MAX_LABEL) : '',
@@ -178,10 +178,10 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '' 
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={!ready}
+            disabled={!ready || busy}
             className="flex-1 rounded-2xl bg-sun py-3 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-soft disabled:shadow-none"
           >
-            确认打卡
+            {busy ? '保存中…' : '确认打卡'}
           </button>
         </div>
       </div>
