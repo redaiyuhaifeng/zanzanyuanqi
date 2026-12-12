@@ -42,7 +42,6 @@ src/
 ├─ data/       卡牌配置（静态资源，不入库）
 └─ context/    登录状态
 supabase/      建表与 RLS 脚本（在 Supabase SQL Editor 执行）
-docs/          演示脚本
 ```
 
 ## 进度
