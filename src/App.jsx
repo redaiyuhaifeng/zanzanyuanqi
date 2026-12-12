@@ -86,7 +86,8 @@ export default function App() {
   if (loading) return <Splash />
 
   return (
-    <div className="min-h-screen bg-cream text-ink">
+    // 不再给这层加 bg-cream：它会盖在页面级 -z-10 背景层上面，导致背景图看不见
+    <div className="min-h-screen text-ink">
       <ScrollToTop />
       <Routes>
         <Route

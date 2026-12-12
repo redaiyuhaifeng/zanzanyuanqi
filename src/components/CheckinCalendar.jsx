@@ -1,34 +1,20 @@
 import { checkinName, monthGrid, startOfDay, tiltOf, toKey, typeOf, WEEK_LABELS } from '../lib/checkin'
 
-// 手账胶带：斜贴的米色纸带 + 细白条纹
-const tapeStyle = {
-  backgroundImage:
-    'repeating-linear-gradient(45deg, rgba(255,255,255,0.65) 0 4px, rgba(255,255,255,0) 4px 9px)',
-}
-
-export default function CheckinCalendar({ checkins = {}, onPickToday, monthDate = new Date() }) {
+export default function CheckinCalendar({
+  checkins = {},
+  selectedKey = '',
+  onSelect,
+  monthDate = new Date(),
+}) {
   const year = monthDate.getFullYear()
   const month = monthDate.getMonth()
   const weeks = monthGrid(year, month)
-  const todayKey = toKey(startOfDay())
   const today = startOfDay()
-
-  const sameDay = (date) => date && toKey(date) === todayKey
+  const todayKey = toKey(today)
 
   return (
-    <section className="relative mx-auto w-full max-w-3xl">
-      <div className="relative rounded-[26px] bg-[#fffdf7] px-3.5 pb-5 pt-7 shadow-[0_22px_48px_-32px_rgba(122,106,96,0.55),0_2px_0_#f0e3d6] sm:px-6">
-        <span
-          aria-hidden
-          className="absolute -left-3 top-8 h-14 w-5 -rotate-[8deg] rounded-[3px] bg-[#f2dcbd]/90 shadow-sm"
-          style={tapeStyle}
-        />
-        <span
-          aria-hidden
-          className="absolute -right-3 top-5 h-12 w-5 rotate-[7deg] rounded-[3px] bg-[#e9d7c4]/85 shadow-sm"
-          style={tapeStyle}
-        />
-
+    <section className="w-full">
+      <div className="rounded-[26px] bg-[#fffdf7]/92 px-3.5 pb-5 pt-5 shadow-[0_22px_48px_-32px_rgba(122,106,96,0.5),0_2px_0_rgba(240,227,214,0.8)] backdrop-blur-[2px] sm:px-5">
         <header className="flex items-end justify-between gap-3 px-1">
           <div>
             <p className="text-xs tracking-[0.2em] text-ink-soft">元气手账</p>
@@ -37,13 +23,13 @@ export default function CheckinCalendar({ checkins = {}, onPickToday, monthDate 
             </h2>
           </div>
           <p className="pb-1 text-right text-[11px] leading-tight text-ink-soft">
-            今天可以打卡
+            点任意一天看那天的记录
             <br />
-            以前的日子补不了
+            只有今天能打卡
           </p>
         </header>
 
-        <div className="mt-5 grid grid-cols-7 gap-1.5 sm:gap-2">
+        <div className="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2">
           {WEEK_LABELS.map((label) => (
             <span
               key={label}
@@ -60,15 +46,24 @@ export default function CheckinCalendar({ checkins = {}, onPickToday, monthDate 
               const key = toKey(date)
               const info = checkins[key]
               const type = info ? typeOf(info.type) : null
-              const isToday = sameDay(date)
-              // 今天之前的补不了，之后的日子也不用急着打：两者都不可点
+              const isToday = key === todayKey
+              const isSelected = key === selectedKey
+              // 今天之前只能看不能改；今天之后还没到，点了也没意义
               const isPast = date < today
+              const isFuture = date > today
+              const clickable = !isFuture
 
               const frame = isToday
                 ? 'border-2 border-dashed border-sun animate-glow bg-white'
-                : 'border border-line/80'
-              // 褪色只做在格子底色和数字上，贴纸保持鲜亮，不然过去的打卡看不见
-              const surface = isToday ? 'bg-white' : isPast ? 'bg-[#fbf6ed]' : 'bg-[#fffefb]'
+                : isSelected
+                  ? 'border-2 border-sun/55 bg-white'
+                  : isPast
+                    ? 'border border-line/80 bg-[#fbf6ed]'
+                    : 'border border-line/70 bg-[#fffefb]/85'
+
+              const glowRing =
+                isSelected && !isToday ? 'shadow-[0_0_0_3px_rgba(245,158,66,0.14)]' : ''
+
               const numberTone = isToday
                 ? 'font-semibold text-sun'
                 : isPast
@@ -80,15 +75,18 @@ export default function CheckinCalendar({ checkins = {}, onPickToday, monthDate 
               const flipUp = weekIndex >= weeks.length - 2
 
               return (
-                <div key={key} className="group relative aspect-[1/0.86] min-w-0">
+                <div key={key} className="group relative aspect-[1/0.88] min-w-0">
                   <button
                     type="button"
-                    disabled={!isToday}
-                    onClick={isToday ? onPickToday : undefined}
+                    disabled={!clickable}
+                    onClick={clickable ? () => onSelect?.(key) : undefined}
                     aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${checkinName(info)}` : ''}`}
+                    aria-current={isSelected ? 'true' : undefined}
                     style={{ transform: `rotate(${tiltOf(date.getDate())}deg)` }}
-                    className={`flex h-full w-full flex-col rounded-[14px] px-1.5 py-1 text-left shadow-[0_1px_1px_rgba(122,106,96,0.08),0_8px_14px_-11px_rgba(122,106,96,0.5)] transition duration-200 ${frame} ${surface} ${
-                      isToday ? 'cursor-pointer hover:-translate-y-0.5' : 'cursor-default'
+                    className={`flex h-full w-full flex-col rounded-[14px] px-1.5 py-1 text-left shadow-[0_1px_1px_rgba(122,106,96,0.08),0_8px_14px_-11px_rgba(122,106,96,0.45)] transition duration-200 ${frame} ${glowRing} ${
+                      clickable
+                        ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-[0_10px_18px_-10px_rgba(122,106,96,0.5)]'
+                        : 'cursor-default'
                     }`}
                   >
                     <span className={`text-[11px] tabular-nums leading-none ${numberTone}`}>

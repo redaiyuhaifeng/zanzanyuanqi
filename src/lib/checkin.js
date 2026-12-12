@@ -29,6 +29,12 @@ export const startOfDay = (date = new Date()) => {
   return copy
 }
 
+// 'YYYY-MM-DD' 还原成本地日期，避免 new Date(str) 按 UTC 解析
+export function fromKey(key) {
+  const [year, month, day] = key.split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
 // 周一开头，返回 6 行 × 7 列，空格用 null 占位，保证月份切换时高度不跳
 export function monthGrid(year, month) {
   const first = new Date(year, month, 1)

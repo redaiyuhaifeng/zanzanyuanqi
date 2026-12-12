@@ -21,6 +21,17 @@
   --animate-breathe: breathe 22s ease-in-out infinite;
   --animate-glow: glow 3.6s ease-in-out infinite;
   --animate-sticker: sticker-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade: fade 0.26s ease-out both;
+
+  /* 左侧面板换天时只做透明度过渡，不位移，避免闪一下 */
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
 
   /* 今天那格的虚线框：极轻的呼吸光，不刺眼 */
   @keyframes glow {
