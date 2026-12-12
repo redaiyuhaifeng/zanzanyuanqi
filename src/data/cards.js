@@ -1,5 +1,7 @@
 // 卡牌配置：改文案、换图片、加减卡都在这个文件里，业务代码不用动
-// imageUrl 留空时用渐变 + emoji 占位；以后把图放到 public/cards/，填上路径即可
+// 卡面图不用在这里填路径：把图片放到 public/美术/卡面/ 下，文件名与下面 name 完全一致即可自动生效
+// （支持 png/webp/jpg/jpeg；想用整张图填满就保持默认，想留白放图标式素材可加 artFit: 'contain'）
+// imageUrl 留空时会自动按上面的规则找图，找不到才回退渐变 + emoji
 
 export const SERIES = [
   { key: 'study', name: '自习室', desc: '那些安静着用力的时刻' },

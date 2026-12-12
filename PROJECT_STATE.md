@@ -43,6 +43,7 @@
 | 17 | GitHub Pages 上线（`gh-pages` 分支发布，仓库转 Public） | ✅ 线上 200 |
 | 18 | 整体验收（线上 200 / 深链接回退 / 注册即登录 / 触发器建 profile / 补列生效 / anon 无表权限） | ✅ 2026-12-12 |
 | 19 | 清理 6 个测试账号，密钥文件用后即销毁 | ✅ 2026-12-12 |
+| 20 | 美术资源通道：`public/美术/`（卡面/背景/图标/小屋）+ 中文文件名自动识别 + `npm run deploy:pages` 一键发布 | ✅ 2026-12-12 |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -135,7 +136,7 @@ npm run preview
 | --- | --- |
 | 路由 | `react-router-dom` |
 | 动画 | 纯 CSS / Tailwind keyframes（摇盒、弹出），不引动画库 |
-| 卡面 | CSS 渐变 + emoji 占位，`cards.js` 预留 `imageUrl` |
+| 卡面 | 渐变 + emoji 占位；图片放 `public/美术/卡面/<卡名>.<ext>` 自动识别（中文文件名，2026-12-12 已在 Pages 实测可访问），取不到图自动回退 |
 | 中事件 | 轻 1~3 / 中 3~5 元气，重 0 元气但立即开盒 |
 | 保底 | 每第 10 次开盒强制稀有及以上（`gacha.js`） |
 | 重复卡 | 优先未获得；整档收齐后才允许重复 |
@@ -167,14 +168,16 @@ npm run preview
 ├─ .env.example  .env.local（不入库）  .gitignore
 ├─ index.html  vite.config.js  package.json
 ├─ public/_redirects
+├─ public/美术/  卡面/ 背景/ 图标/ 小屋/（图片用中文文件名，放进去自动生效）
+├─ scripts/deploy-pages.mjs  一键发布（npm run deploy:pages）
 ├─ supabase/schema.sql
-├─ .tmp/  git-setup.exe、zanzan-dist.zip、自检脚本（均不入库）
+├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  App.jsx  index.css
    ├─ components/ NavBar  EnergyMeter  TaskCard  CardFace  GachaModal  Toast
    ├─ context/AuthContext.jsx
    ├─ data/cards.js
-   ├─ lib/ supabase.js  api.js  constants.js  gacha.js  stats.js
+   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js
    └─ pages/ Login  Today  Goals  Gacha  Collection  Hut  Stats
 ```
 
