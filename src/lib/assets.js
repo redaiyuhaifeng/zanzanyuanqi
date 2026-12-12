@@ -23,7 +23,8 @@ export function cardArtCandidates(name) {
 }
 
 export const backgroundUrl = (name) => artUrl('背景', name)
-export const backgroundCandidates = (name) =>
-  IMAGE_EXTS.map((ext) => artUrl('背景', `${name}.${ext}`))
+// exts 可选：已知只用某种格式时传进来，免得先白请求一个不存在的别的后缀
+export const backgroundCandidates = (name, exts = IMAGE_EXTS) =>
+  exts.map((ext) => artUrl('背景', `${name}.${ext}`))
 export const iconUrl = (name) => artUrl('图标', name)
 export const hutUrl = (name) => artUrl('小屋', name)

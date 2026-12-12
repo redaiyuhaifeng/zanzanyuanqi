@@ -39,7 +39,7 @@ VITE_SUPABASE_ANON_KEY=你的 anon public key
 ```
 public/美术/
 ├─ 卡面/    盲盒卡面，文件名 = cards.js 里的卡名，如「第七排靠窗.png」
-├─ 背景/    页面背景，今日页封面用「今日.png」
+├─ 背景/    页面背景，今日页封面用「今日.jpg」
 ├─ 图标/    界面图标
 └─ 小屋/    元气小屋装饰
 ```

@@ -37,7 +37,7 @@ function preloadCoverArt() {
           attrs: {
             rel: 'preload',
             as: 'image',
-            href: `${base}美术/背景/今日.png`,
+            href: `${base}美术/背景/今日.jpg`,
             fetchpriority: 'high',
           },
           injectTo: 'head-prepend',

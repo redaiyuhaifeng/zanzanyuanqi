@@ -42,7 +42,7 @@ function greetingOf(hour) {
 export default function Today() {
   const { profile } = useAuth()
   const [now, setNow] = useState(() => new Date())
-  const candidates = useMemo(() => backgroundCandidates('今日'), [])
+  const candidates = useMemo(() => backgroundCandidates('今日', ['jpg']), [])
   const [tryIndex, setTryIndex] = useState(0)
   const [retries, setRetries] = useState(0)
 
