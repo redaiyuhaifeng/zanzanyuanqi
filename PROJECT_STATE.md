@@ -119,7 +119,12 @@ npm run preview
 
 ### E. 其他
 
-- [ ] 可选：删除 `smoke.*` 测试账号；删除 `d:\元气\.tmp\git-setup.exe`。
+- [ ] 清理测试账号（**只能由所有者操作**：删除用户需 `service_role` 权限，该密钥禁止出现在代码/聊天中）
+  1. 打开 `https://supabase.com/dashboard/project/ugqnsealesntpdlxbpts/auth/users`
+  2. 搜索框输入 `smoke` → 勾选列表左侧复选框（全选本页）→ 右上「Delete users」→ 确认
+  3. 再搜 `demo01` → 同样删除
+  4. 刷新确认只剩自己的真实账号；**不要**删 `zanzan` / 姓名拼音等正常账号
+- [ ] 删除 `d:\元气\.tmp\git-setup.exe`（75MB，已无用）。
 - [ ] 需要时再补 Cloudflare 自动部署（需要 `wrangler.toml`，已评估：云端 Git 构建入口已改为 Workers，需额外配置）。
 
 > 安全提醒：`service_role` / `sb_secret_` key 不能写进前端、不能发到聊天、不能提交仓库。前端只用 publishable key。
@@ -138,7 +143,7 @@ npm run preview
 | 重复卡 | 优先未获得；整档收齐后才允许重复 |
 | 稀有券 | 连续 7 天或本周 5 件，每周最多 1 张，`last_ticket_week` 去重 |
 | 数据库授权 | 只给 `authenticated` 表权限，`anon` 无表权限 |
-| 部署 | **GitHub Pages**（宪法写 Cloudflare Pages；Cloudflare 上传不可用、EdgeOne 默认域名 401，最终改用 GitHub Pages，待「修改宪法」确认） |
+| 部署 | **GitHub Pages**（2026-12-12 已由所有者确认修改宪法，见宪法第九节修订记录） |
 | 演示脚本 | 不做，由本人现场口头介绍 |
 
 ---
