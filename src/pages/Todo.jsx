@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import EnergyMeter from '../components/EnergyMeter'
+import CheckinCalendar from '../components/CheckinCalendar'
+import CheckinDrawer from '../components/CheckinDrawer'
 import TaskCard from '../components/TaskCard'
 import GachaModal from '../components/GachaModal'
 import Toast from '../components/Toast'
@@ -14,12 +16,33 @@ import {
   openGacha,
 } from '../lib/api'
 import { getCard } from '../data/cards'
+import { toKey } from '../lib/checkin'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
   day: 'numeric',
   weekday: 'long',
 })
+
+// 演示用假打卡：接真实数据前，先让日历上有几张贴纸可看。
+// 接后端时把 useState(demoCheckins) 改成 useState({})，并删掉本函数。
+function demoCheckins() {
+  const now = new Date()
+  const picks = [
+    [2, 'study', '背了 40 个单词，图书馆四楼靠窗那排'],
+    [4, 'move', '绕操场跑了两公里，风很大'],
+    [7, 'relax', ''],
+    [9, 'study', '把这周的实验报告写完了'],
+    [11, 'shop', '买了块新橡皮，顺便奖励自己一杯奶茶'],
+  ]
+
+  const result = {}
+  for (const [day, type, note] of picks) {
+    if (day >= now.getDate()) continue
+    result[toKey(new Date(now.getFullYear(), now.getMonth(), day))] = { type, note }
+  }
+  return result
+}
 
 function startOfToday() {
   const date = new Date()
@@ -37,6 +60,12 @@ export default function Todo() {
   const [completingId, setCompletingId] = useState(null)
   const [gacha, setGacha] = useState({ open: false, result: null })
   const [flash, setFlash] = useState('')
+
+  // 打卡先走前端状态；+2 的元气也只是本地演示加数，刷新后会回到数据库里的真实值
+  const [checkins, setCheckins] = useState(demoCheckins)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [localBonus, setLocalBonus] = useState(0)
+  const todayKey = toKey(new Date())
 
   const refresh = useCallback(async () => {
     const [nextGoals, nextTasks, nextRecords] = await Promise.all([
@@ -84,6 +113,17 @@ export default function Todo() {
     }
   }
 
+  function handleCheckin({ type, note }) {
+    const already = Boolean(checkins[todayKey])
+    setCheckins((prev) => ({ ...prev, [todayKey]: { type, note } }))
+    if (!already) setLocalBonus((value) => value + 2)
+    setDrawerOpen(false)
+    setFlash(already ? '今天的手账换了一页' : '元气 +2')
+  }
+
+  const monthPrefix = todayKey.slice(0, 7)
+  const monthCount = Object.keys(checkins).filter((key) => key.startsWith(monthPrefix)).length
+
   const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
   const pending = tasks.filter((task) => !task.is_done)
   const doneToday = tasks.filter(
@@ -96,7 +136,7 @@ export default function Todo() {
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <p className="text-sm text-ink-soft">{todayLabel}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">待办</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">打卡</h1>
         </div>
         <p className="text-sm text-ink-soft">
           待完成 <span className="tabular-nums text-ink">{pending.length}</span> 件 · 今日已完成{' '}
@@ -104,7 +144,28 @@ export default function Todo() {
         </p>
       </header>
 
-      <EnergyMeter energy={profile?.energy ?? 0} />
+      <div className="mx-auto w-full max-w-3xl">
+        <EnergyMeter energy={(profile?.energy ?? 0) + localBonus} flat />
+      </div>
+
+      <CheckinCalendar checkins={checkins} onPickToday={() => setDrawerOpen(true)} />
+
+      <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-1">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sun-soft text-lg">
+          🌱
+        </span>
+        <p className="text-sm leading-relaxed text-ink-soft">
+          {monthCount > 0 ? (
+            <>
+              这个月，你有{' '}
+              <span className="font-medium tabular-nums text-ink">{monthCount}</span>{' '}
+              天在默默积攒元气哦
+            </>
+          ) : (
+            '这个月还没打过卡，点一下今天那个虚线格子试试'
+          )}
+        </p>
+      </div>
 
       {error && (
         <p className="rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
@@ -218,6 +279,12 @@ export default function Todo() {
         </section>
       </div>
 
+      <CheckinDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onConfirm={handleCheckin}
+        dateLabel={todayLabel}
+      />
       <GachaModal
         open={gacha.open}
         result={gacha.result}

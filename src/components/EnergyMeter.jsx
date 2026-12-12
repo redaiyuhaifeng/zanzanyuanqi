@@ -1,12 +1,17 @@
 import { ENERGY_THRESHOLD } from '../lib/constants'
 
-export default function EnergyMeter({ energy = 0, threshold = ENERGY_THRESHOLD }) {
+export default function EnergyMeter({ energy = 0, threshold = ENERGY_THRESHOLD, flat = false }) {
   const inCycle = energy % threshold
   const ready = Math.floor(energy / threshold)
   const percent = Math.round((inCycle / threshold) * 100)
 
+  // flat：去掉卡片外框，只留一层纸片阴影，直接浮在米色背景上
+  const shell = flat
+    ? 'rounded-2xl bg-[#fffdf7]/75 px-5 py-4 shadow-[0_14px_26px_-22px_rgba(122,106,96,0.85)] backdrop-blur-[2px]'
+    : 'rounded-3xl border border-line bg-white p-6 shadow-[0_2px_0_#f0e3d6]'
+
   return (
-    <section className="rounded-3xl border border-line bg-white p-6 shadow-[0_2px_0_#f0e3d6]">
+    <section className={shell}>
       <div className="flex items-end justify-between">
         <div>
           <p className="text-sm text-ink-soft">当前元气</p>

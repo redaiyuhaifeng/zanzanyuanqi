@@ -19,6 +19,31 @@
   --animate-box-shake: box-shake 0.5s ease-in-out infinite;
   --animate-pop: pop 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-breathe: breathe 22s ease-in-out infinite;
+  --animate-glow: glow 3.6s ease-in-out infinite;
+  --animate-sticker: sticker-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  /* 今天那格的虚线框：极轻的呼吸光，不刺眼 */
+  @keyframes glow {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 rgba(245, 158, 66, 0.28), 0 8px 14px -11px rgba(122, 106, 96, 0.5);
+    }
+    50% {
+      box-shadow: 0 0 0 5px rgba(245, 158, 66, 0.12), 0 10px 18px -11px rgba(122, 106, 96, 0.45);
+    }
+  }
+
+  /* 贴纸落上去的感觉：从小抖一下再落定 */
+  @keyframes sticker-in {
+    from {
+      opacity: 0;
+      transform: scale(0.4) rotate(-14deg);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) rotate(0deg);
+    }
+  }
 
   /* 封面背景的极慢呼吸，让画面看起来是“活”的 */
   @keyframes breathe {
