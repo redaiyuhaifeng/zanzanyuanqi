@@ -15,7 +15,7 @@
 - Cloudflare Pages：上传构建文件长期卡住（跨境限速），已放弃。
 - 腾讯云 EdgeOne Pages：2026-12-12 部署成功，但默认域名实测 401（免费版默认域名仅 3 小时带 token 预览），已放弃。
 - 现方案 **GitHub Pages**：线上地址 `https://redaiyuhaifeng.github.io/zanzanyuanqi/`，仓库已改 Public、Pages 已从 `gh-pages` 分支发布。2026-12-12 实测：首页 200、JS/CSS 200、深链接回退 404.html 生效。这属于修改宪法中的部署条款，**尚未得到「修改宪法」的明确指令，所以 `CONSTITUTION.md` 暂未改动**。
-- 待办：无。可选清理：删除 `smoke.*` 测试账号（含 `smoke.c.1212160211@example.com`、`smoke.d.1212160226@example.com`、`demo01@zanzan-not-exist.test`）。
+- 待办：无。测试账号已于 2026-12-12 全部清理（6 个 `smoke.*` / `demo01@*`，删除后用户列表为 0）。
 - 登录事实（2026-12-12 实测）：`mailer_autoconfirm=true`，**注册不发送任何邮件**，邮箱只要格式合法即可（`@` + 域名），不存在的域名也能注册成功（`demo01@zanzan-not-exist.test` 200 直接拿到 session）；格式非法返回 400 `invalid format`；重复邮箱返回 422。
 
 ---
@@ -42,6 +42,7 @@
 | 16 | 构建产物与上传包 `.tmp/zanzan.zip`（153.63KB，index.html 在根目录，包内路径为正斜杠） | ✅ |
 | 17 | GitHub Pages 上线（`gh-pages` 分支发布，仓库转 Public） | ✅ 线上 200 |
 | 18 | 整体验收（线上 200 / 深链接回退 / 注册即登录 / 触发器建 profile / 补列生效 / anon 无表权限） | ✅ 2026-12-12 |
+| 19 | 清理 6 个测试账号，密钥文件用后即销毁 | ✅ 2026-12-12 |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -119,11 +120,8 @@ npm run preview
 
 ### E. 其他
 
-- [ ] 清理测试账号（**只能由所有者操作**：删除用户需 `service_role` 权限，该密钥禁止出现在代码/聊天中）
-  1. 打开 `https://supabase.com/dashboard/project/ugqnsealesntpdlxbpts/auth/users`
-  2. 搜索框输入 `smoke` → 勾选列表左侧复选框（全选本页）→ 右上「Delete users」→ 确认
-  3. 再搜 `demo01` → 同样删除
-  4. 刷新确认只剩自己的真实账号；**不要**删 `zanzan` / 姓名拼音等正常账号
+- [x] 测试账号已清理（2026-12-12，所有者一次性授权）。做法：`service_role` 密钥由所有者存入本地 `.tmp/admin.key.txt`（未进聊天、未进仓库），通过 Auth 管理接口 `DELETE /auth/v1/admin/users/{id}` 删除 6 个账号，业务数据由 `on delete cascade` 一并清除；删除后复查用户列表为 0，旧账号登录返回 `invalid_credentials`；**密钥文件已立即销毁**。
+  - 建议：该密钥曾在本地磁盘短暂存在，可在 Supabase「Project Settings → API Keys」轮换一次 secret key（不影响线上 `anon` 登录）。
 - [ ] 删除 `d:\元气\.tmp\git-setup.exe`（75MB，已无用）。
 - [ ] 需要时再补 Cloudflare 自动部署（需要 `wrangler.toml`，已评估：云端 Git 构建入口已改为 Workers，需额外配置）。
 
