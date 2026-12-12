@@ -8,17 +8,22 @@ const LIGHT_ART = true
 
 const PALETTE = LIGHT_ART
   ? {
-      main: 'text-[#40332c]',
-      sub: 'text-[#5f4e44]',
-      weak: 'text-[#7f6b5c]',
-      shadow: 'drop-shadow-[0_1px_12px_rgba(255,255,255,0.55)]',
+      main: 'text-[#3e2b23]',
+      sub: 'text-[#5b4438]',
+      weak: 'text-[#7a6152]',
+      shadow: '[text-shadow:0_4px_12px_rgba(80,50,20,0.15)]',
+      softShadow: '[text-shadow:0_2px_8px_rgba(80,50,20,0.18)]',
     }
   : {
       main: 'text-white',
       sub: 'text-white/85',
       weak: 'text-white/70',
-      shadow: 'drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]',
+      shadow: '[text-shadow:0_4px_16px_rgba(0,0,0,0.45)]',
+      softShadow: '[text-shadow:0_2px_10px_rgba(0,0,0,0.4)]',
     }
+
+// 时间用衬线体，贴近手账/日记本的质感
+const SERIF = { fontFamily: "'Georgia','Times New Roman','Songti SC','STSong',serif" }
 
 function greetingOf(hour) {
   if (hour < 5) return '夜深了'
@@ -90,17 +95,25 @@ export default function Today() {
           src={artSrc}
           alt=""
           aria-hidden
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full animate-breathe object-cover motion-reduce:animate-none"
           onError={() => setTryIndex((i) => i + 1)}
         />
       )}
 
-      <div className={`relative max-w-3xl ${PALETTE.shadow}`}>
-        <p className={`text-sm tracking-[0.22em] ${PALETTE.weak}`}>{dateText}</p>
+      <div className="relative isolate max-w-2xl lg:-translate-x-8">
+        {/* 文字背后的白色径向晕染，把文字从画面里轻轻“托”起来 */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[150%] w-[145%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] bg-[radial-gradient(closest-side,rgba(255,255,255,0.62),rgba(255,255,255,0.24)_55%,rgba(255,255,255,0)_78%)] blur-2xl"
+        />
+
+        <p className={`relative text-sm tracking-[0.22em] ${PALETTE.weak} ${PALETTE.softShadow}`}>
+          {dateText}
+        </p>
 
         <h1
           aria-label={greetingText}
-          className={`mt-6 text-4xl font-semibold leading-tight tracking-tight sm:text-6xl lg:text-7xl ${PALETTE.main}`}
+          className={`relative mt-6 text-4xl font-semibold leading-tight tracking-tight sm:text-6xl lg:text-7xl ${PALETTE.main} ${PALETTE.shadow}`}
         >
           <span aria-hidden>{typed}</span>
           <span aria-hidden className="invisible">
@@ -108,10 +121,13 @@ export default function Today() {
           </span>
         </h1>
 
-        <p className={`mt-4 text-lg sm:text-2xl ${PALETTE.sub}`}>今天也攒一点点元气</p>
+        <p className={`relative mt-4 text-lg sm:text-2xl ${PALETTE.sub} ${PALETTE.softShadow}`}>
+          今天也攒一点点元气
+        </p>
 
         <p
-          className={`mt-10 text-6xl font-semibold tabular-nums sm:text-7xl lg:text-8xl ${PALETTE.main}`}
+          style={SERIF}
+          className={`relative mt-10 text-6xl font-medium tracking-[0.01em] tabular-nums sm:text-7xl lg:text-8xl ${PALETTE.main} ${PALETTE.shadow}`}
         >
           {timeText}
         </p>

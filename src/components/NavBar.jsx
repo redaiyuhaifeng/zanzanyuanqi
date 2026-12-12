@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 const items = [
@@ -12,11 +12,14 @@ const items = [
   { to: '/stats', label: '我的' },
 ]
 
+// 导航文字压在任何画面上都能读清，但只留极轻的一层光晕
+const NAV_TEXT = 'text-[#4a3427] [text-shadow:0_1px_8px_rgba(255,255,255,0.55)]'
+
 export default function NavBar() {
   const { profile, user, signOut } = useAuth()
+  const { pathname } = useLocation()
   const name = profile?.nickname || user?.email || '同学'
 
-  // 只有页面滚动后才给导航加底色，避免常驻一条带状区域
   const [scrolled, setScrolled] = useState(false)
 
   useEffect(() => {
@@ -26,19 +29,25 @@ export default function NavBar() {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
+  // 封面页始终不铺底色，图一路顶到屏幕最上沿
+  const isCover = pathname === '/'
+  const showBg = scrolled && !isCover
+
   return (
     <header className="sticky top-0 z-30">
-      {/* 底色单独一层淡入淡出，切换页面时不会出现闪白的硬边 */}
+      {/* 底色是一段向下淡出的渐变，没有硬边，也不会像贴纸一样横切画面 */}
       <div
         aria-hidden
         className={[
-          'pointer-events-none absolute inset-0 bg-cream/85 backdrop-blur transition-opacity duration-300 ease-out',
-          scrolled ? 'opacity-100' : 'opacity-0',
+          'pointer-events-none absolute inset-x-0 top-0 h-[calc(100%_+_18px)]',
+          'bg-gradient-to-b from-cream/95 via-cream/80 to-cream/0',
+          'transition-opacity duration-300 ease-out',
+          showBg ? 'opacity-100' : 'opacity-0',
         ].join(' ')}
       />
 
       <div className="relative mx-auto flex w-full max-w-5xl items-center gap-6 px-5 py-3">
-        <Link to="/" className="flex shrink-0 items-center gap-2">
+        <Link to="/" className={`flex shrink-0 items-center gap-2 ${NAV_TEXT}`}>
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-sun text-base text-white shadow-sm">
             ☀
           </span>
@@ -54,9 +63,10 @@ export default function NavBar() {
               className={({ isActive }) =>
                 [
                   'shrink-0 rounded-full px-3.5 py-1.5 text-sm transition-all duration-200',
+                  NAV_TEXT,
                   isActive
-                    ? 'bg-sun-soft font-medium text-ink'
-                    : 'text-ink-soft hover:bg-white/70 hover:text-ink',
+                    ? 'bg-white/40 font-medium'
+                    : 'opacity-80 hover:bg-white/30 hover:opacity-100',
                 ].join(' ')
               }
             >
@@ -65,14 +75,19 @@ export default function NavBar() {
           ))}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="hidden max-w-[10rem] truncate text-sm text-ink-soft md:inline">
+        <div className="flex shrink-0 items-center gap-3">
+          <span className={`hidden max-w-[10rem] truncate text-sm md:inline ${NAV_TEXT} opacity-75`}>
             {name}
           </span>
           <button
             type="button"
             onClick={() => signOut().catch((error) => console.error(error.message))}
-            className="rounded-full border border-line/70 bg-white/90 px-3.5 py-1.5 text-sm text-ink-soft transition-colors duration-200 hover:text-ink"
+            className={[
+              'shrink-0 text-sm underline-offset-4 transition-colors duration-200',
+              'hover:text-[#3e2b23] hover:underline',
+              NAV_TEXT,
+              'opacity-75',
+            ].join(' ')}
           >
             退出
           </button>
