@@ -1,4 +1,4 @@
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 const items = [
@@ -13,10 +13,21 @@ const items = [
 
 export default function NavBar() {
   const { profile, user, signOut } = useAuth()
+  const { pathname } = useLocation()
   const name = profile?.nickname || user?.email || '同学'
 
+  // 封面页的图要铺到屏幕最顶端，导航浮在图上，不加底色和分割线
+  const overlay = pathname === '/'
+
   return (
-    <header className="sticky top-0 z-30 border-b border-line/80 bg-cream/85 backdrop-blur">
+    <header
+      className={[
+        'sticky top-0 z-30 border-b',
+        overlay
+          ? 'border-transparent bg-transparent'
+          : 'border-line/80 bg-cream/85 backdrop-blur',
+      ].join(' ')}
+    >
       <div className="mx-auto flex w-full max-w-5xl items-center gap-6 px-5 py-3">
         <Link to="/" className="flex shrink-0 items-center gap-2">
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-sun text-base text-white shadow-sm">

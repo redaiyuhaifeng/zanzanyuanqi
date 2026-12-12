@@ -2,6 +2,24 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { backgroundCandidates } from '../lib/assets'
 
+// 封面文字配色：按背景图明暗切换。
+// 当前背景是浅色水彩，用暖褐色文字压进画面；将来换成深色图时把 LIGHT_ART 改成 false。
+const LIGHT_ART = true
+
+const PALETTE = LIGHT_ART
+  ? {
+      main: 'text-[#40332c]',
+      sub: 'text-[#5f4e44]',
+      weak: 'text-[#7f6b5c]',
+      shadow: 'drop-shadow-[0_1px_12px_rgba(255,255,255,0.55)]',
+    }
+  : {
+      main: 'text-white',
+      sub: 'text-white/85',
+      weak: 'text-white/70',
+      shadow: 'drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]',
+    }
+
 function greetingOf(hour) {
   if (hour < 5) return '夜深了'
   if (hour < 9) return '早上好'
@@ -24,10 +42,10 @@ export default function Today() {
   }, [])
 
   const artSrc = tryIndex < candidates.length ? candidates[tryIndex] : ''
+  const hasArt = Boolean(artSrc)
   const name = profile?.nickname || '同学'
 
   const dateText = now.toLocaleDateString('zh-CN', {
-    year: 'numeric',
     month: 'long',
     day: 'numeric',
     weekday: 'long',
@@ -40,9 +58,12 @@ export default function Today() {
 
   return (
     <section
-      className="animate-rise relative flex min-h-[74vh] items-center justify-center overflow-hidden rounded-[32px] bg-gradient-to-br from-sun-soft via-cream to-[#ffdfb8] px-6 py-16 text-center shadow-[0_2px_0_#f0e3d6]"
+      className={[
+        'relative -mt-[3.75rem] flex min-h-[100dvh] w-full animate-rise items-center justify-center overflow-hidden px-6 pb-16 pt-24 text-center',
+        hasArt ? '' : 'bg-gradient-to-br from-sun-soft via-cream to-[#ffdfb8]',
+      ].join(' ')}
     >
-      {artSrc && (
+      {hasArt && (
         <img
           src={artSrc}
           alt=""
@@ -51,33 +72,20 @@ export default function Today() {
           onError={() => setTryIndex((i) => i + 1)}
         />
       )}
-      {artSrc && (
-        <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/25 to-black/55" />
-      )}
 
-      <div className="relative max-w-2xl">
-        <p
-          className={`text-sm tracking-[0.22em] ${artSrc ? 'text-white/80' : 'text-ink-soft'}`}
-        >
-          {dateText}
-        </p>
+      <div className={`relative max-w-3xl ${PALETTE.shadow}`}>
+        <p className={`text-sm tracking-[0.22em] ${PALETTE.weak}`}>{dateText}</p>
 
         <h1
-          className={`mt-6 text-4xl font-semibold leading-tight tracking-tight sm:text-6xl ${
-            artSrc ? 'text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.35)]' : 'text-ink'
-          }`}
+          className={`mt-6 text-4xl font-semibold leading-tight tracking-tight sm:text-6xl lg:text-7xl ${PALETTE.main}`}
         >
           {greetingOf(now.getHours())}，{name}
         </h1>
 
-        <p className={`mt-4 text-lg sm:text-2xl ${artSrc ? 'text-white/85' : 'text-ink-soft'}`}>
-          今天也攒一点点元气
-        </p>
+        <p className={`mt-4 text-lg sm:text-2xl ${PALETTE.sub}`}>今天也攒一点点元气</p>
 
         <p
-          className={`mt-10 text-5xl font-semibold tabular-nums sm:text-7xl ${
-            artSrc ? 'text-white' : 'text-ink'
-          }`}
+          className={`mt-10 text-6xl font-semibold tabular-nums sm:text-7xl lg:text-8xl ${PALETTE.main}`}
         >
           {timeText}
         </p>

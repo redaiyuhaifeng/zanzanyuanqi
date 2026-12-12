@@ -1,4 +1,4 @@
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import NavBar from './components/NavBar'
 import { useAuth } from './context/AuthContext'
 import Login from './pages/Login'
@@ -25,15 +25,25 @@ function Splash() {
 
 function ProtectedLayout() {
   const { session, loading } = useAuth()
+  const { pathname } = useLocation()
   if (loading) return <Splash />
   if (!session) return <Navigate to="/login" replace />
+
+  // 封面页铺满整屏，不套统一的内边距容器，避免出现多余边框
+  const bare = pathname === '/'
 
   return (
     <>
       <NavBar />
-      <main className="mx-auto w-full max-w-5xl px-5 pb-24 pt-8">
-        <Outlet />
-      </main>
+      {bare ? (
+        <main className="w-full">
+          <Outlet />
+        </main>
+      ) : (
+        <main className="mx-auto w-full max-w-5xl px-5 pb-24 pt-8">
+          <Outlet />
+        </main>
+      )}
     </>
   )
 }
