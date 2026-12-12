@@ -8,13 +8,14 @@
 
 ## 一、当前阶段
 
-**代码全部完成（第 1～5 步）；第 6 步部署受阻，正在换平台**
+**代码全部完成（第 1～5 步）；第 6 步部署：EdgeOne 因默认域名 401 作废，改走 GitHub Pages，产物已推 gh-pages，等所有者开启 Pages**
 
 - 功能：注册登录、目标与事件、双轨制（轻/中攒元气、重事件即开盒）、20 张卡与保底、图鉴、统计、元气小屋、稀有券。
-- 代码已推送到 GitHub：`https://github.com/redaiyuhaifeng/zanzanyuanqi`（Private，5 次提交）。
-- **部署未完成**：Cloudflare 控制台能打开，但上传构建文件持续卡住（跨境上传被限速），换手机热点仍然卡死，已放弃该路线。
-- 使用者已决定改用 **腾讯云 EdgeOne Pages（直接上传）**，属于修改宪法中的部署条款，**尚未得到「修改宪法」的明确指令，所以 `CONSTITUTION.md` 暂未改动**。
-- 待办只有两件：① Supabase 补列 SQL；② EdgeOne 上传并验证网址。
+- 代码已推送到 GitHub：`https://github.com/redaiyuhaifeng/zanzanyuanqi`（当前仍为 Private，**必须改 Public 才能用免费 Pages**）。
+- Cloudflare Pages：上传构建文件长期卡住（跨境限速），已放弃。
+- 腾讯云 EdgeOne Pages：2026-12-12 部署成功，但默认域名实测 401（免费版默认域名仅 3 小时带 token 预览），已放弃。
+- 现方案 **GitHub Pages**：线上地址 `https://redaiyuhaifeng.github.io/zanzanyuanqi/`。这同样属于修改宪法中的部署条款，**尚未得到「修改宪法」的明确指令，所以 `CONSTITUTION.md` 暂未改动**。
+- 待办只剩：仓库改 Public → 开启 Pages → 改 Supabase 回调地址（见第四节 B、C）。
 
 ---
 
@@ -35,9 +36,9 @@
 | 11 | 图鉴页：两系列分组、点亮/置灰、收集进度 | ✅ |
 | 12 | 统计页：本周完成、累计元气、连续打卡、已收集 + 柱状图 | ✅ |
 | 13 | 元气小屋：收集墙 + 空状态引导 | ✅ |
-| 14 | 稀有券：里程碑领取 + 用券开盒 | ✅ 代码完成，待补列 |
+| 14 | 稀有券：里程碑领取 + 用券开盒 | ✅ 补列已完成 |
 | 15 | Git 仓库 + GitHub 推送（77 文件） | ✅ |
-| 16 | 构建产物与上传包 `.tmp/zanzan-dist.zip`（153KB，index.html 在根目录） | ✅ |
+| 16 | 构建产物与上传包 `.tmp/zanzan.zip`（153.63KB，index.html 在根目录，包内路径为正斜杠） | ✅ |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -54,8 +55,8 @@
 | 顺序 | 步骤 | 可验证结果 | 状态 |
 | --- | --- | --- | --- |
 | 1～4 | 骨架 / 数据库 / 目标事件 / 双轨开盒 | 见上表 | ✅ |
-| 5 | 图鉴 / 统计 / 小屋 / 稀有券 | 图鉴点亮、数字正确、券可领可用 | ✅ 代码完成，待补列 |
-| 6 | 部署（平台由 Cloudflare 改为 EdgeOne Pages） | 手机流量能打开线上网址 | 🔄 进行中 |
+| 5 | 图鉴 / 统计 / 小屋 / 稀有券 | 图鉴点亮、数字正确、券可领可用 | ✅ |
+| 6 | 部署（最终平台 GitHub Pages） | 手机流量能打开 `redaiyuhaifeng.github.io/zanzanyuanqi/` | 🔄 仓库待改 Public + 开启 Pages |
 
 ---
 
@@ -71,20 +72,42 @@ alter table public.profiles add column if not exists last_ticket_week text;
 
 看到 `Success. No rows returned` 即完成。不跑的话，「领取本周稀有券」按钮永远是灰的。
 
-### B. EdgeOne Pages 部署（约 5 分钟）
+### B. GitHub Pages 部署（当前方案，2026-12-12 切换）
 
-1. 打开 `console.cloud.tencent.com/edgeone/pages`，微信扫码登录。
-2. 完成实名认证（个人：姓名 + 身份证 + 人脸），腾讯云强制要求，免费。
-3. 点 **创建项目** → 选 **直接上传**（不要选“导入 Git 仓库”）。
-4. 项目名称填 `zanzanyuanqi`。
-5. 加速区域选 **全球可用区（含中国大陆）**。
-6. 把 `d:\元气\.tmp\zanzan-dist.zip` 拖进上传框（或拖 `d:\元气\dist` 文件夹）。
-7. 点 **开始部署**，等 30～60 秒。
-8. 得到形如 `https://zanzanyuanqi-xxxx.edgeone.app` 的地址。
-9. **手机关 WiFi、用流量**打开验证；能登录、能开盒即成功。
-10. 若地址要求带 `?eo_token=` 或提示“3 小时预览”，说明免费子域是临时的 → 改回本地演示。
+线上地址：`https://redaiyuhaifeng.github.io/zanzanyuanqi/`
 
-### C. 本地演示保底（随时可用）
+代码侧已完成：`vite.config.js` 支持 `--mode pages`（base 变 `/zanzanyuanqi/`，并自动生成 `404.html` 兜底深链接）；`src/main.jsx` 的 `BrowserRouter` 跟随 `BASE_URL`；`package.json` 增加 `npm run build:pages`。构建产物已推送到 `gh-pages` 分支。
+
+**还需要所有者做两件事（各点几下）**
+
+1. **把仓库改成公开**（GitHub Pages 免费版不支持私有仓库）
+   - 打开 `https://github.com/redaiyuhaifeng/zanzanyuanqi/settings`
+   - 拉到页面最底部「Danger Zone」→ 点「Change visibility」→ 选「Change to public」→ 按提示输入仓库名确认。
+   - 已确认仓库内无密钥：只有 `.env.example` 占位符；`anon` key 本身是公开密钥，靠 RLS 保护，被打包进前端属正常。
+2. **开启 Pages**
+   - 同一页面左侧点「Pages」。
+   - 「Source」选「Deploy from a branch」。
+   - 「Branch」选 `gh-pages`，右侧目录保持 `/ (root)`，点「Save」。
+   - 等 1～3 分钟，顶部出现「Your site is live at https://redaiyuhaifeng.github.io/zanzanyuanqi/」。
+
+**以后更新线上**：`npm run build:pages` 后把 `dist` 内容推到 `gh-pages` 覆盖即可。
+
+**已废弃：EdgeOne Pages**
+
+- 2026-12-12 部署成功（构建 16 秒），但默认域名 `zanzanyuanqi-2w5dsebj.edgeone.run` 实测返回 `401 UNAUTHORIZED`。
+- 官方规则：加速区域选「含中国大陆」时，默认域名只允许用「预览」生成的 `?eo_token=` 链接，**3 小时过期**即 401；选「不含中国大陆」则国内 401。加速区域创建后不可修改。
+- 结论：免费版拿不到长期可用的国内网址，除非自购域名（约 50～70 元/年）并完成 ICP 备案。**不要再往这个方向投入**；答辩若需要，可现场点「预览」拿 3 小时国内节点链接当保底。
+
+### C. 部署成功后必做：改 Supabase 回调地址（2 分钟）
+
+不做这步，线上新注册的账号点邮箱确认链接会跳到 localhost，手机打不开。
+
+1. Supabase 控制台 →「Authentication」→「URL Configuration」。
+2. 「Site URL」改成 `https://redaiyuhaifeng.github.io/zanzanyuanqi/`。
+3. 「Redirect URLs」点「Add URL」，填 `https://redaiyuhaifeng.github.io/zanzanyuanqi/**`，点保存。
+4. 回线上网址注册一个新账号，点邮件里的确认链接，能跳回网站即成功。
+
+### D. 本地演示保底（随时可用）
 
 ```
 cd /d/元气
@@ -93,7 +116,7 @@ npm run preview
 
 打开终端提示的 `http://localhost:4173` 即可，数据来自 Supabase，功能与线上一致。
 
-### D. 其他
+### E. 其他
 
 - [ ] 可选：删除 `smoke.*` 测试账号；删除 `d:\元气\.tmp\git-setup.exe`。
 - [ ] 需要时再补 Cloudflare 自动部署（需要 `wrangler.toml`，已评估：云端 Git 构建入口已改为 Workers，需额外配置）。
@@ -114,7 +137,7 @@ npm run preview
 | 重复卡 | 优先未获得；整档收齐后才允许重复 |
 | 稀有券 | 连续 7 天或本周 5 件，每周最多 1 张，`last_ticket_week` 去重 |
 | 数据库授权 | 只给 `authenticated` 表权限，`anon` 无表权限 |
-| 部署 | **待定**：宪法写 Cloudflare Pages；实际改走腾讯云 EdgeOne Pages（待「修改宪法」确认） |
+| 部署 | **GitHub Pages**（宪法写 Cloudflare Pages；Cloudflare 上传不可用、EdgeOne 默认域名 401，最终改用 GitHub Pages，待「修改宪法」确认） |
 | 演示脚本 | 不做，由本人现场口头介绍 |
 
 ---
@@ -122,7 +145,9 @@ npm run preview
 ## 六、已知风险
 
 - **跨境上传不可用**：Cloudflare 控制台能打开，但上传构建文件长期卡住，换热点无效；今后不要再建议往 Cloudflare 传包。
-- **EdgeOne 默认域名时效待验证**：部分免费子域只提供临时预览（需 `eo_token`）。若遇到，退回本地演示，不做备案。
+- **EdgeOne 默认域名已实测 401**：免费版「含中国大陆」区域只给 3 小时 `eo_token` 预览链接，「不含中国大陆」则国内直接 401；加速区域创建后不可改。想长期可用只能自购域名 + ICP 备案。不要再往这条线投入。
+- **GitHub Pages 必须公开仓库**：免费版不支持私有仓库；仓库已确认无密钥，公开后可访问线上网址。`gh-pages` 分支只放构建产物，源码仍在 `main`。
+- **GitHub Pages 深链接**：靠构建时生成的 `404.html` 兜底，`npm run build:pages` 会自动做，勿手动删。
 - 中文路径 `d:\元气`：目前正常。
 - 构建产物约 510KB（supabase-js 体积），演示无影响。
 - 客户端多表写入非原子：集中式 `api.js` 顺序写入 + 失败提示兜底。
@@ -154,8 +179,8 @@ npm run preview
 ## 八、接手须知（新对话按此执行）
 
 1. 先读 `CONSTITUTION.md` 与本文；不要重新规划项目，也不要重做已完成的功能。
-2. 当前只剩两件事：**补列 SQL** 与 **EdgeOne 部署**（见第四节）。
+2. 当前只剩三步：**仓库改 Public** → **开启 GitHub Pages** → **改 Supabase 回调地址**（见第四节 B、C）。
 3. 使用者不懂编程：用白话、编号步骤，写清点哪里、填什么。
-4. 已确认事实：Supabase 项目 `ugqnsealesntpdlxbpts` 可用；GitHub 仓库可推送；Cloudflare 上传不可行（勿再尝试）。
+4. 已确认事实：Supabase 项目 `ugqnsealesntpdlxbpts` 可用；GitHub 仓库可推送；Cloudflare 上传不可行、EdgeOne 默认域名 401（两者都勿再尝试）；GitHub Pages 产物已推 `gh-pages`。
 5. 若要按新平台改宪法，需使用者明确说「修改宪法」。
 6. 提交习惯：每步完成后更新本文件，并 `git add -A && git commit`（Git 需用全路径 `"C:\Program Files\Git\cmd\git.exe"` 或先把它加进 PATH）。

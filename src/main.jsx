@@ -5,9 +5,12 @@ import App from './App'
 import { AuthProvider } from './context/AuthContext'
 import './index.css'
 
+// GitHub Pages 部署在 /zanzanyuanqi/ 子路径，路由 basename 必须跟着 base 走
+const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={basename}>
       <AuthProvider>
         <App />
       </AuthProvider>
