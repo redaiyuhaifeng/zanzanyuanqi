@@ -8,14 +8,14 @@
 
 ## 一、当前阶段
 
-**代码全部完成（第 1～5 步）；第 6 步部署：EdgeOne 因默认域名 401 作废，改走 GitHub Pages，产物已推 gh-pages，等所有者开启 Pages**
+**代码全部完成（第 1～5 步）；第 6 步部署已完成：GitHub Pages 已上线（2026-12-12 实测 200）**
 
 - 功能：注册登录、目标与事件、双轨制（轻/中攒元气、重事件即开盒）、20 张卡与保底、图鉴、统计、元气小屋、稀有券。
 - 代码已推送到 GitHub：`https://github.com/redaiyuhaifeng/zanzanyuanqi`（当前仍为 Private，**必须改 Public 才能用免费 Pages**）。
 - Cloudflare Pages：上传构建文件长期卡住（跨境限速），已放弃。
 - 腾讯云 EdgeOne Pages：2026-12-12 部署成功，但默认域名实测 401（免费版默认域名仅 3 小时带 token 预览），已放弃。
-- 现方案 **GitHub Pages**：线上地址 `https://redaiyuhaifeng.github.io/zanzanyuanqi/`。这同样属于修改宪法中的部署条款，**尚未得到「修改宪法」的明确指令，所以 `CONSTITUTION.md` 暂未改动**。
-- 待办只剩：仓库改 Public → 开启 Pages → 改 Supabase 回调地址（见第四节 B、C）。
+- 现方案 **GitHub Pages**：线上地址 `https://redaiyuhaifeng.github.io/zanzanyuanqi/`，仓库已改 Public、Pages 已从 `gh-pages` 分支发布。2026-12-12 实测：首页 200、JS/CSS 200、深链接回退 404.html 生效。这属于修改宪法中的部署条款，**尚未得到「修改宪法」的明确指令，所以 `CONSTITUTION.md` 暂未改动**。
+- 待办只剩：改 Supabase 回调地址（第四节 C）+ 手机流量实测。
 
 ---
 
@@ -39,6 +39,7 @@
 | 14 | 稀有券：里程碑领取 + 用券开盒 | ✅ 补列已完成 |
 | 15 | Git 仓库 + GitHub 推送（77 文件） | ✅ |
 | 16 | 构建产物与上传包 `.tmp/zanzan.zip`（153.63KB，index.html 在根目录，包内路径为正斜杠） | ✅ |
+| 17 | GitHub Pages 上线（`gh-pages` 分支发布，仓库转 Public） | ✅ 线上 200 |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -56,7 +57,7 @@
 | --- | --- | --- | --- |
 | 1～4 | 骨架 / 数据库 / 目标事件 / 双轨开盒 | 见上表 | ✅ |
 | 5 | 图鉴 / 统计 / 小屋 / 稀有券 | 图鉴点亮、数字正确、券可领可用 | ✅ |
-| 6 | 部署（最终平台 GitHub Pages） | 手机流量能打开 `redaiyuhaifeng.github.io/zanzanyuanqi/` | 🔄 仓库待改 Public + 开启 Pages |
+| 6 | 部署（最终平台 GitHub Pages） | 手机流量能打开 `redaiyuhaifeng.github.io/zanzanyuanqi/` | ✅ 线上 200，待 Supabase 回调 + 手机实测 |
 
 ---
 
@@ -179,7 +180,7 @@ npm run preview
 ## 八、接手须知（新对话按此执行）
 
 1. 先读 `CONSTITUTION.md` 与本文；不要重新规划项目，也不要重做已完成的功能。
-2. 当前只剩三步：**仓库改 Public** → **开启 GitHub Pages** → **改 Supabase 回调地址**（见第四节 B、C）。
+2. 当前只剩两步：**改 Supabase 回调地址**（第四节 C）与 **手机流量实测**；部署本身已完成。
 3. 使用者不懂编程：用白话、编号步骤，写清点哪里、填什么。
 4. 已确认事实：Supabase 项目 `ugqnsealesntpdlxbpts` 可用；GitHub 仓库可推送；Cloudflare 上传不可行、EdgeOne 默认域名 401（两者都勿再尝试）；GitHub Pages 产物已推 `gh-pages`。
 5. 若要按新平台改宪法，需使用者明确说「修改宪法」。
