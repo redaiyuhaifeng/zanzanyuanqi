@@ -45,6 +45,20 @@ export function monthGrid(year, month) {
   return weeks
 }
 
+// 连续打卡：从今天往前一天天往回数，断一天就停。
+// 今天还没打卡时从昨天起数，这样白天还没点的时候不会显示成 0 天。
+export function streakDays(checkins, from = new Date()) {
+  const cursor = startOfDay(from)
+  if (!checkins[toKey(cursor)]) cursor.setDate(cursor.getDate() - 1)
+
+  let days = 0
+  while (checkins[toKey(cursor)]) {
+    days += 1
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  return days
+}
+
 export const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日']
 
 // 手账格子的轻微倾斜：同一天每天都一样，不会来回抖

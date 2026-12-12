@@ -23,12 +23,19 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '' 
     const onKey = (event) => {
       if (event.key === 'Escape') onClose()
     }
-    const previous = document.body.style.overflow
+
+    // 锁滚动会让滚动条消失、页面横向跳一下；补上等宽内边距让底层纹丝不动
+    const gap = window.innerWidth - document.documentElement.clientWidth
+    const previousOverflow = document.body.style.overflow
+    const previousPadding = document.body.style.paddingRight
+
     document.body.style.overflow = 'hidden'
+    if (gap > 0) document.body.style.paddingRight = `${gap}px`
     window.addEventListener('keydown', onKey)
 
     return () => {
-      document.body.style.overflow = previous
+      document.body.style.overflow = previousOverflow
+      document.body.style.paddingRight = previousPadding
       window.removeEventListener('keydown', onKey)
     }
   }, [open, onClose])
@@ -55,7 +62,7 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '' 
     >
       <div
         onClick={onClose}
-        className={`absolute inset-0 bg-ink/30 transition-opacity duration-200 ${
+        className={`absolute inset-0 transition-opacity duration-200 ${
           open ? 'opacity-100' : 'opacity-0'
         }`}
       />
@@ -65,8 +72,8 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '' 
         aria-modal="true"
         aria-label="今天打卡"
         inert={!open}
-        className={`relative w-[min(92vw,440px)] max-h-[88vh] overflow-y-auto rounded-[26px] bg-[#fffdf7] p-6 shadow-[0_30px_60px_-30px_rgba(58,46,40,0.55),0_2px_0_#f0e3d6] transition duration-200 ${
-          open ? 'scale-100 opacity-100' : 'scale-95 opacity-0'
+        className={`relative w-[min(92vw,440px)] max-h-[88vh] overflow-y-auto rounded-[26px] border border-line/70 bg-[#fffdf7] p-6 shadow-[0_26px_50px_-26px_rgba(58,46,40,0.45),0_2px_0_#f0e3d6] transition-all duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          open ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-2 scale-[0.96] opacity-0'
         }`}
       >
         <header className="flex items-start justify-between gap-3">

@@ -16,7 +16,8 @@ import {
   openGacha,
 } from '../lib/api'
 import { getCard } from '../data/cards'
-import { toKey } from '../lib/checkin'
+import { streakDays, toKey } from '../lib/checkin'
+import { backgroundUrl } from '../lib/assets'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -123,6 +124,7 @@ export default function Todo() {
 
   const monthPrefix = todayKey.slice(0, 7)
   const monthCount = Object.keys(checkins).filter((key) => key.startsWith(monthPrefix)).length
+  const streak = streakDays(checkins)
 
   const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
   const pending = tasks.filter((task) => !task.is_done)
@@ -132,7 +134,17 @@ export default function Todo() {
   const heavyPending = pending.filter((task) => task.type === 'heavy').length
 
   return (
-    <div className="animate-rise space-y-6">
+    <>
+      {/* 打卡页背景：整屏铺开，盖一层米色薄纱保证卡片和文字读得清。
+          必须放在 animate-rise 容器外面，否则 transform 会让 fixed 相对容器定位。 */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-0 -z-10 bg-cover bg-center"
+        style={{ backgroundImage: `url(${backgroundUrl('打卡.jpg')})` }}
+      />
+      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-cream/70" />
+
+      <div className="animate-rise space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <p className="text-sm text-ink-soft">{todayLabel}</p>
@@ -154,17 +166,24 @@ export default function Todo() {
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sun-soft text-lg">
           🌱
         </span>
-        <p className="text-sm leading-relaxed text-ink-soft">
-          {monthCount > 0 ? (
-            <>
-              这个月，你有{' '}
-              <span className="font-medium tabular-nums text-ink">{monthCount}</span>{' '}
-              天在默默积攒元气哦
-            </>
-          ) : (
-            '这个月还没打过卡，点一下今天那个虚线格子试试'
+        <div className="space-y-0.5">
+          {streak > 0 && (
+            <p className="text-sm font-medium">
+              已连续打卡 <span className="tabular-nums text-sun">{streak}</span> 天
+            </p>
           )}
-        </p>
+          <p className="text-sm leading-relaxed text-ink-soft">
+            {monthCount > 0 ? (
+              <>
+                这个月，你有{' '}
+                <span className="font-medium tabular-nums text-ink">{monthCount}</span>{' '}
+                天在默默积攒元气哦
+              </>
+            ) : (
+              '这个月还没打过卡，点一下今天那个虚线格子试试'
+            )}
+          </p>
+        </div>
       </div>
 
       {error && (
@@ -291,6 +310,7 @@ export default function Todo() {
         onClose={() => setGacha({ open: false, result: null })}
       />
       <Toast text={flash} />
-    </div>
+      </div>
+    </>
   )
 }
