@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import TaskNote from '../components/TaskNote'
-import TaskDetail from '../components/TaskDetail'
+import TaskRow from '../components/TaskRow'
 import TaskDrawer from '../components/TaskDrawer'
 import ConfirmDialog from '../components/ConfirmDialog'
 import GachaModal from '../components/GachaModal'
@@ -19,7 +18,7 @@ import {
   updateTask,
   updateTaskStep,
 } from '../lib/api'
-import { TASK_TYPES, getType } from '../lib/constants'
+import { getType } from '../lib/constants'
 import { backgroundUrl } from '../lib/assets'
 import { BOARD_EXTRAS_KEY, BOARD_TASKS_KEY, dueOf, loadBoardExtras, loadBoardTasks } from '../lib/board'
 import { toKey } from '../lib/checkin'
@@ -29,6 +28,13 @@ const todayLabel = new Date().toLocaleDateString('zh-CN', {
   day: 'numeric',
   weekday: 'long',
 })
+
+const FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'today', label: '今天' },
+  { key: 'heavy', label: '重事件' },
+  { key: 'done', label: '已完成' },
+]
 
 function startOfToday() {
   const date = new Date()
@@ -52,21 +58,6 @@ function normalize(task) {
   return next
 }
 
-function Lane({ title, hint, count, children }) {
-  return (
-    <section className="rounded-[18px] border border-dashed border-[#e7d7c2] bg-[#fffdf7]/70 p-3.5 backdrop-blur-[2px]">
-      <header className="flex items-center justify-between px-1">
-        <h2 className="text-sm font-medium">
-          {title}
-          <span className="ml-1.5 text-[11px] tabular-nums text-ink-soft">{count}</span>
-        </h2>
-        <span className="text-[11px] text-ink-soft">{hint}</span>
-      </header>
-      <div className="mt-3 space-y-4">{children}</div>
-    </section>
-  )
-}
-
 export default function Goals() {
   const { user, refreshProfile } = useAuth()
 
@@ -81,8 +72,11 @@ export default function Goals() {
   const [flash, setFlash] = useState('')
   const [busyId, setBusyId] = useState(null)
 
+  const [filter, setFilter] = useState('all')
+  const [expandedIds, setExpandedIds] = useState([])
+  const [showDone, setShowDone] = useState(false)
+
   const [editor, setEditor] = useState({ open: false, task: null })
-  const [detailId, setDetailId] = useState(null)
   const [confirm, setConfirm] = useState(null)
   const [gacha, setGacha] = useState({ open: false, result: null })
   const migratedRef = useRef(false)
@@ -143,23 +137,42 @@ export default function Goals() {
   )
 
   const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
-  const todo = tasks.filter((task) => !task.is_done && task.status !== 'doing')
-  const doing = tasks.filter((task) => !task.is_done && task.status === 'doing')
-  const done = tasks.filter((task) => task.is_done)
-  const doneToday = done.filter(
+  const todayKey = toKey(new Date())
+  const isDueToday = (task) => dueOf(task, extras) === todayKey
+
+  const unfinished = tasks.filter((task) => !task.is_done)
+  const finished = tasks.filter((task) => task.is_done)
+  const doneToday = finished.filter(
     (task) => task.done_at && new Date(task.done_at) >= startOfToday(),
   ).length
-  const heavyPending = tasks.filter((task) => !task.is_done && task.type === 'heavy').length
-  const todayKey = toKey(new Date())
-  const todayDue = tasks.filter(
-    (task) => !task.is_done && dueOf(task, extras) === todayKey,
-  ).length
+  const todayTodo = unfinished.filter(isDueToday).length
+  const heavyPending = unfinished.filter((task) => task.type === 'heavy').length
 
-  const energyLine = TASK_TYPES.map((item) =>
-    item.key === 'heavy' ? `${item.label}完成即开盒` : `${item.label} +${item.energy}`,
-  ).join(' · ')
+  const counts = {
+    all: unfinished.length,
+    today: todayTodo,
+    heavy: heavyPending,
+    done: finished.length,
+  }
 
-  const detailTask = detailId ? tasks.find((task) => task.id === detailId) : null
+  let pendingList = unfinished
+  let doneList = finished
+
+  if (filter === 'today') {
+    pendingList = unfinished.filter(isDueToday)
+    doneList = finished.filter(isDueToday)
+  } else if (filter === 'heavy') {
+    pendingList = unfinished.filter((task) => task.type === 'heavy')
+    doneList = finished.filter((task) => task.type === 'heavy')
+  } else if (filter === 'done') {
+    pendingList = []
+  }
+
+  function toggleExpanded(id) {
+    setExpandedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
 
   function patchExtras(id, patch) {
     setExtras((prev) => ({ ...prev, [id]: { ...(prev[id] || {}), ...patch } }))
@@ -321,7 +334,6 @@ export default function Goals() {
       }
 
       setEditor({ open: false, task: null })
-      setDetailId(null)
       setFlash('改好了')
     } catch (err) {
       setFlash(err.message)
@@ -332,7 +344,6 @@ export default function Goals() {
 
   async function handleDelete(task) {
     setConfirm(null)
-    setDetailId(null)
     try {
       if (task.local) {
         setLocalTasks((prev) => prev.filter((item) => item.id !== task.id))
@@ -388,7 +399,6 @@ export default function Goals() {
       setFlash(err.message)
     } finally {
       setBusyId(null)
-      setDetailId(null)
       setConfirm(null)
     }
   }
@@ -403,46 +413,11 @@ export default function Goals() {
         setFlash(`还有 ${left} 个子任务没勾完，先把它们做完`)
         return
       }
-      setDetailId(null)
       setConfirm({ kind: 'heavy', task })
       return
     }
 
     finish(task)
-  }
-
-  async function handleStatus(task, status) {
-    if (status === 'done') {
-      handleComplete(task)
-      return
-    }
-
-    if (task.is_done) {
-      if (!task.local) return
-      setLocalTasks((prev) =>
-        prev.map((item) =>
-          item.id === task.id ? { ...item, is_done: false, done_at: null } : item,
-        ),
-      )
-      patchExtras(task.id, { status })
-      setFlash('撤回完成，接着做吧')
-      return
-    }
-
-    if (task.local) {
-      patchExtras(task.id, { status })
-      return
-    }
-
-    setBusyId(task.id)
-    try {
-      await updateTask(task.id, { status })
-      await refresh()
-    } catch (err) {
-      setFlash(err.message)
-    } finally {
-      setBusyId(null)
-    }
   }
 
   async function handleToggleSubtask(task, item) {
@@ -469,7 +444,6 @@ export default function Goals() {
     }
 
     if (task.type === 'heavy' && next.length > 0 && next.every((step) => step.done)) {
-      setDetailId(null)
       setConfirm({ kind: 'heavy', task: { ...task, subtasks: next } })
     }
   }
@@ -488,6 +462,26 @@ export default function Goals() {
     }
   }
 
+  function renderRow(task) {
+    return (
+      <TaskRow
+        key={task.id}
+        task={task}
+        goalTitle={goalTitle(task.goal_id)}
+        expanded={expandedIds.includes(task.id)}
+        busy={busyId === task.id}
+        onToggleExpand={() => toggleExpanded(task.id)}
+        onComplete={() => handleComplete(task)}
+        onToggleStep={(item) => handleToggleSubtask(task, item)}
+        onEdit={() => setEditor({ open: true, task })}
+        onDelete={() => setConfirm({ kind: 'delete', task })}
+        onAssign={(day) => handleAssign(task, day)}
+      />
+    )
+  }
+
+  const showDoneList = filter === 'done' || showDone
+
   return (
     <>
       {/* 背景层：整屏铺开，必须在 animate-rise 容器外，否则 fixed 会跟着容器定位 */}
@@ -505,11 +499,10 @@ export default function Goals() {
         style={{ right: 'var(--lock-gutter, 0px)' }}
       />
 
-      <header className="animate-rise flex flex-wrap items-end justify-between gap-3">
+      <header className="animate-rise flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-sm text-ink-soft">{todayLabel}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">待办</h1>
-          <p className="mt-1 text-sm text-ink-soft">把大事拆成能动手的小步，一张一张贴上去。</p>
         </div>
         <button
           type="button"
@@ -524,120 +517,92 @@ export default function Goals() {
         <p className="animate-rise mt-4 rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
       )}
 
-      <div className="animate-rise mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
-        {/* 左：任务看板 */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Lane title="待办" hint="还没开始" count={todo.length}>
-            {loading ? (
-              <p className="px-1 text-xs text-ink-soft">正在读取…</p>
-            ) : todo.length === 0 ? (
-              <p className="rounded-[10px] bg-white/55 px-3 py-7 text-center text-[11px] leading-relaxed text-ink-soft">
-                还没有待办。点右上角「新建待办」，先贴一张便利贴上去。
-              </p>
-            ) : (
-              todo.map((task) => (
-                <TaskNote
-                  key={task.id}
-                  task={task}
-                  goalTitle={goalTitle(task.goal_id)}
-                  busy={busyId === task.id}
-                  onOpen={() => setDetailId(task.id)}
-                  onComplete={() => handleComplete(task)}
-                />
-              ))
-            )}
-          </Lane>
+      <div className="animate-rise mt-5 grid gap-4 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
+        {/* 左：极简筛选 */}
+        <aside className="sm:sticky sm:top-24">
+          <nav className="flex gap-1 overflow-x-auto rounded-[16px] bg-[#fffdf7]/80 p-1.5 ring-1 ring-white/60 backdrop-blur-[2px] sm:flex-col">
+            {FILTERS.map((item) => {
+              const active = filter === item.key
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setFilter(item.key)}
+                  aria-pressed={active}
+                  className={`flex shrink-0 items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm transition ${
+                    active
+                      ? 'bg-sun-soft font-medium text-ink'
+                      : 'text-ink-soft hover:bg-cream hover:text-ink'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <span className="text-[11px] tabular-nums text-ink-soft">{counts[item.key]}</span>
+                </button>
+              )
+            })}
+          </nav>
 
-          <Lane title="进行中" hint="正在啃" count={doing.length}>
-            {doing.length === 0 ? (
-              <p className="rounded-[10px] bg-white/55 px-3 py-7 text-center text-[11px] leading-relaxed text-ink-soft">
-                还没有进行中的事。点开一张便利贴，把状态改成「进行中」。
-              </p>
-            ) : (
-              doing.map((task) => (
-                <TaskNote
-                  key={task.id}
-                  task={task}
-                  goalTitle={goalTitle(task.goal_id)}
-                  busy={busyId === task.id}
-                  onOpen={() => setDetailId(task.id)}
-                  onComplete={() => handleComplete(task)}
-                />
-              ))
-            )}
-          </Lane>
-
-          <Lane title="已完成" hint="翻过去的一页" count={done.length}>
-            {loading ? (
-              <p className="px-1 text-xs text-ink-soft">正在读取…</p>
-            ) : done.length === 0 ? (
-              <p className="rounded-[10px] bg-white/55 px-3 py-7 text-center text-[11px] leading-relaxed text-ink-soft">
-                还没有完成的事。做完一件，它会挪到这一栏。
-              </p>
-            ) : (
-              done.map((task) => (
-                <TaskNote
-                  key={task.id}
-                  task={task}
-                  goalTitle={goalTitle(task.goal_id)}
-                  busy={busyId === task.id}
-                  onOpen={() => setDetailId(task.id)}
-                />
-              ))
-            )}
-          </Lane>
-        </div>
-
-        {/* 右：概览与快捷入口 */}
-        <aside className="space-y-4 lg:sticky lg:top-24">
-          <section className="rounded-[20px] bg-[#fffdf7]/88 p-4 shadow-[0_20px_44px_-34px_rgba(122,106,96,0.6)] ring-1 ring-white/70 backdrop-blur-[3px]">
-            <p className="text-[11px] tracking-[0.2em] text-ink-soft">今日概览</p>
-            <dl className="mt-3 grid grid-cols-3 gap-1.5 text-center">
-              <div className="rounded-xl bg-white/70 py-2">
-                <dt className="text-[11px] text-ink-soft">今日待办</dt>
-                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{todayDue}</dd>
-              </div>
-              <div className="rounded-xl bg-white/70 py-2">
-                <dt className="text-[11px] text-ink-soft">进行中</dt>
-                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{doing.length}</dd>
-              </div>
-              <div className="rounded-xl bg-white/70 py-2">
-                <dt className="text-[11px] text-ink-soft">今日完成</dt>
-                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{doneToday}</dd>
-              </div>
-            </dl>
-            <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">
-              全部待办 <span className="tabular-nums text-ink">{todo.length + doing.length}</span> 件，
-              其中重事件 <span className="tabular-nums text-ink">{heavyPending}</span> 件，完成即开盒。
-            </p>
-          </section>
-
-          <section className="rounded-[20px] bg-[#fffdf7]/88 p-4 shadow-[0_20px_44px_-34px_rgba(122,106,96,0.6)] ring-1 ring-white/70 backdrop-blur-[3px]">
-            <p className="text-[11px] tracking-[0.2em] text-ink-soft">快速跳转</p>
-            <div className="mt-2 space-y-1.5">
-              <Link
-                to="/todo"
-                className="flex items-center justify-between rounded-xl bg-white/70 px-3 py-2 text-sm transition hover:bg-white"
-              >
-                <span>打开打卡日历</span>
-                <span className="text-ink-soft">→</span>
-              </Link>
-              <Link
-                to="/gacha"
-                className="flex items-center justify-between rounded-xl bg-white/70 px-3 py-2 text-sm transition hover:bg-white"
-              >
-                <span>去开盲盒</span>
-                <span className="text-ink-soft">→</span>
-              </Link>
-            </div>
-          </section>
-
-          <section className="rounded-[20px] border border-dashed border-[#e7d7c2] px-4 py-3 text-[11px] leading-relaxed text-ink-soft">
-            {energyLine}。
-            <br />
-            点卡片看详情、勾子任务；重事件要等子任务全勾完才能完成。待办存在数据库里，换设备登录同一个账号也能看到。
-          </section>
+          <Link
+            to="/todo"
+            className="mt-2 hidden items-center justify-between rounded-xl bg-white/60 px-3 py-2 text-[11px] text-ink-soft transition hover:bg-white hover:text-ink sm:flex"
+          >
+            <span>打开打卡日历</span>
+            <span>→</span>
+          </Link>
         </aside>
+
+        {/* 右：单列任务流 */}
+        <section>
+          <p className="text-[11px] leading-relaxed text-ink-soft">
+            今日任务 <span className="tabular-nums text-ink">{todayTodo}</span> · 重事件{' '}
+            <span className="tabular-nums text-ink">{heavyPending}</span> · 今日完成{' '}
+            <span className="tabular-nums text-ink">{doneToday}</span>
+          </p>
+
+          <div className="mt-3 space-y-2.5">
+            {loading ? (
+              <p className="px-1 text-xs text-ink-soft">正在读取…</p>
+            ) : pendingList.length === 0 ? (
+              <p className="rounded-[14px] bg-[#fffdf7]/80 px-4 py-8 text-center text-[11px] leading-relaxed text-ink-soft">
+                {filter === 'done'
+                  ? '还没有完成的任务。做完一件，它会出现在这里。'
+                  : '这里还没有待办。点右上角「新建待办」写一条。'}
+              </p>
+            ) : (
+              pendingList.map(renderRow)
+            )}
+          </div>
+
+          {doneList.length > 0 && (
+            <div className="mt-5">
+              <button
+                type="button"
+                onClick={() => setShowDone((open) => !open)}
+                aria-expanded={showDoneList}
+                className="flex w-full items-center justify-between rounded-[14px] bg-[#fffdf7]/80 px-4 py-2.5 text-[12px] text-ink-soft ring-1 ring-white/60 transition hover:text-ink"
+              >
+                <span>
+                  已完成 <span className="tabular-nums">{doneList.length}</span>
+                </span>
+                <span className="text-[11px]">
+                  {showDoneList ? '收起' : '展开'}
+                  <span
+                    aria-hidden
+                    className={`ml-1 inline-block transition-transform ${
+                      showDoneList ? 'rotate-180' : ''
+                    }`}
+                  >
+                    ⌄
+                  </span>
+                </span>
+              </button>
+
+              {showDoneList && (
+                <div className="mt-2.5 space-y-2.5">{doneList.map(renderRow)}</div>
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
       <TaskDrawer
@@ -650,31 +615,10 @@ export default function Goals() {
         }
       />
 
-      {detailTask && (
-        <TaskDetail
-          task={detailTask}
-          goalTitle={goalTitle(detailTask.goal_id)}
-          busy={busyId === detailTask.id}
-          onClose={() => setDetailId(null)}
-          onEdit={() => {
-            setEditor({ open: true, task: detailTask })
-            setDetailId(null)
-          }}
-          onDelete={() => {
-            setDetailId(null)
-            setConfirm({ kind: 'delete', task: detailTask })
-          }}
-          onComplete={() => handleComplete(detailTask)}
-          onStatus={(status) => handleStatus(detailTask, status)}
-          onToggleSubtask={(item) => handleToggleSubtask(detailTask, item)}
-          onAssign={(day) => handleAssign(detailTask, day)}
-        />
-      )}
-
       <ConfirmDialog
         open={Boolean(confirm)}
         tone={confirm?.kind === 'delete' ? 'berry' : 'sun'}
-        title={confirm?.kind === 'delete' ? '要撕掉这张便利贴吗？' : '大项目搞定啦！'}
+        title={confirm?.kind === 'delete' ? '要删掉这条待办吗？' : '大项目搞定啦！'}
         body={
           confirm?.kind === 'delete'
             ? `「${confirm?.task?.name || ''}」删除后找不回来。`

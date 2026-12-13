@@ -75,7 +75,8 @@
 | 39 | 待办模块第 2 步：三栏看板（待办 / 进行中 / 已完成）；点卡片开纸张详情弹窗（备注 / 关联人 / 交付物 / 子任务逐条勾选 / 状态三档）；卡片左侧圆形勾选完成；重事件子任务没勾完时点完成只提示剩余数量，全勾完才弹「大项目搞定啦！准备开启你的专属盲盒！」，仍需确认才开盒；编辑复用抽屉（编辑时自动展开高级设置，保留已勾子任务），删除走纸张二次确认；本地新建待办可撤回完成，数据库事件不可撤回 | ✅ 2026-12-13 已上线（补充字段仍存 localStorage） |
 | 40 | 待办模块第 3 步：任务指派日期 —— 抽屉高级设置与详情弹窗都能选日期（今天 / 清除），卡片显示「📅 今天 / 明天 / X 月 X 日」，过期标红；`CheckinCalendar` 新增 `taskDays` 入参，被指派的当天格子显示玫红小圆点；`/todo` 读取本地待办 + 补充字段算出标记日 | ✅ 2026-12-13 已上线 |
 | 41 | 待办模块第 4 步（接库）：`tasks` 增加 `category / urgency / note / assignee / deliverable / due_date / status`，`goal_id` 允许为空；新建 `task_steps`（子任务，RLS 4 条、只授权 authenticated）；新建 / 编辑 / 状态切换 / 指派日期 / 子任务勾选全部读写数据库；`/todo` 日历小圆点改由 `tasks.due_date` 计算；页面加载时自动把浏览器里暂存的待办与补充字段搬进库（搬一条删一条，失败可重试） | ✅ 2026-12-13 已上线（接库 SQL 已由所有者执行） |
-| 42 | 页面背景统一：`打卡.jpg` 复制成 `待办 / 盲盒 / 图鉴 / 小屋 / 我的 .jpg` 五张；待办、盲盒、图鉴、小屋、我的五页改用打卡背景 + 米色薄纱（背景层在 `animate-rise` 外，`right: var(--lock-gutter)`）；今日页保持原封面不动，每个页面独立文件方便以后单页换图 | ✅ 2026-12-13 已上线 |
+| 42 | 待办模块第 5 步（布局重构）：废除三列看板与右侧概览栏，改为「左 150px 极简筛选（全部 / 今天 / 重事件 / 已完成 + 计数，附跳打卡日历）+ 右单列任务流」；右上角一行小字概览「今日任务 N · 重事件 N · 今日完成 N」；卡片改为行式（左侧大圆勾、轻重徽章、紧急虚线标签、🎁、📅 日期、子任务进度条），点行或点进度条行内展开（子任务勾选 / 备注 / 关联人 / 交付物 / 日期 / 编辑 / 删除），不再跳详情弹窗；已完成整块折叠收纳；新增组件 `TaskRow.jsx`，`Goals.jsx` 重写 | ✅ 2026-12-13 已上线 |
+| 43 | 页面背景统一：`打卡.jpg` 复制成 `待办 / 盲盒 / 图鉴 / 小屋 / 我的 .jpg` 五张；待办、盲盒、图鉴、小屋、我的五页改用打卡背景 + 米色薄纱（背景层在 `animate-rise` 外，`right: var(--lock-gutter)`）；今日页保持原封面不动，每个页面独立文件方便以后单页换图 | ✅ 2026-12-13 已上线 |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -177,6 +178,7 @@ npm run preview
 | 低 | 删除 `.tmp/git-setup.exe` | 75MB 无用文件，未删 |
 | 低 | 小元单独动效 | 需要一张透明背景的人物 PNG 才能单独做呼吸/微动，当前只有整张背景图 |
 | ✅ | ~~待办接库 SQL~~ | 2026-12-13 所有者已在 Supabase 执行：tasks 加 7 列、goal_id 允许为空、task_steps 建表 + RLS 4 条；`supabase/schema.sql` 已同步，重建库时直接跑整份即可 |
+| 高 | **待办重构剩余步骤**（第 6 步起，一次一步） | ① 抽屉表单平铺（名字 → 轻重 → 分类与紧急度 → 子任务回车连续加行，取消「展开高级设置」）；② 重事件完成弹「交付物提交」浮层，提交后才真正完成并开盒；③ 完成轻/中事件右上角元气数字飞「+N」动效；④ 打卡日历当天有完成 → 格子加小绿勾与「完成 N 件」提示 |
 
 ---
 
@@ -212,9 +214,10 @@ npm run preview
 | 待办数据策略 | 新建待办与补充字段全部存数据库（`tasks` + `task_steps`）；首次打开待办页会把 localStorage 里的旧数据自动搬进库，搬一条删一条，搬完清空本地 |
 | 关联人 | 只做纯文本字段，不做邀请 / 共享 / 权限（宪法第一版不做社交与多人协作） |
 | 待办轻重 | 保留轻 / 中 / 重三档（轻 +2、中 +4、重即开盒），不改成两档；分类（学习/生活/工作/其他）是另一个维度 |
-| 待办卡片 | 便利贴样式：按 id 固定微倾（刷新不变）、顶部胶带、分类 emoji、紧急程度虚线标签（高红 / 中黄 / 低灰）、重事件 🎁、底部「N/M 个子任务已完成」进度条 |
+| 待办布局 | 左 150px 筛选（全部 / 今天 / 重事件 / 已完成，带计数；下方「打开打卡日历」）+ 右单列任务流；顶部一行小字「今日任务 N · 重事件 N · 今日完成 N」；**不再有列看板、右侧概览、详情弹窗**，一切在行内展开 |
+| 待办卡片 | 行式卡片：左侧大圆勾（完成后实心绿）、轻重徽章、紧急程度虚线标签（高红 / 中黄 / 低灰）、重事件 🎁、日期、右侧 +N 元气；第二行「N/M 个子任务」进度条，点整行或点进度条行内展开子任务 / 备注 / 关联人 / 交付物 / 日期 / 编辑 / 删除 |
 | 重事件完成 | 子任务没勾完时点完成只提示剩余数量；全部勾完才弹「大项目搞定啦！准备开启你的专属盲盒！」，仍需点确认才开盒 |
-| 待办状态 | 三态：待办 / 进行中 / 已完成；已完成不可撤回（避免元气、checkins 与 energy_ledger 对不上），接库后不再有「本地可撤回」的特例 |
+| 待办状态 | 数据上仍是 `status` 三档，但界面只区分未完成 / 已完成（「进行中」档暂不暴露）；已完成不可撤回（避免元气、checkins 与 energy_ledger 对不上），接库后不再有「本地可撤回」的特例 |
 | 待办指派日期 | 日期存 `tasks.due_date`，被指派的当天日历格显示玫红小圆点；卡片显示「📅 今天 / 明天 / X 月 X 日」，过期标红 |
 | 卡片与详情 | 卡片只放核心信息；点开纸张弹窗看备注 / 关联人 / 交付物 / 子任务；编辑复用新建抽屉，编辑时自动展开高级设置并保留已勾子任务 |
 
@@ -247,11 +250,11 @@ npm run preview
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  App.jsx  index.css
-   ├─ components/ NavBar  MonthlyMeter  TaskNote  TaskDetail  TaskDrawer  ConfirmDialog  TaskCard  CardFace  GachaModal  Toast  CheckinCalendar  CheckinModal
+   ├─ components/ NavBar  MonthlyMeter  TaskRow  TaskNote  TaskDetail  TaskDrawer  ConfirmDialog  TaskCard  CardFace  GachaModal  Toast  CheckinCalendar  CheckinModal
    ├─ context/AuthContext.jsx
    ├─ data/cards.js
    ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  board.js
-   └─ pages/ Login  Today（封面）  Todo（打卡 + 待办）  Goals（待办看板）  Gacha  Collection  Hut  Stats
+   └─ pages/ Login  Today（封面）  Todo（打卡 + 待办）  Goals（待办：左筛选 + 单列任务流）  Gacha  Collection  Hut  Stats
 ```
 
 ---
