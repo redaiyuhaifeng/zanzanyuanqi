@@ -1,26 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import TaskRow from '../components/TaskRow'
-import TaskDrawer from '../components/TaskDrawer'
+import RoutineModal from '../components/RoutineModal'
+import RoutineRow from '../components/RoutineRow'
+import ProjectModal from '../components/ProjectModal'
+import ProjectCard from '../components/ProjectCard'
+import ProjectDetail from '../components/ProjectDetail'
+import SettlementModal from '../components/SettlementModal'
 import ConfirmDialog from '../components/ConfirmDialog'
 import GachaModal from '../components/GachaModal'
 import Toast from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
 import {
-  completeTask,
-  createTask,
-  deleteTask,
-  listGoals,
-  listTaskSteps,
-  listTasks,
-  openGacha,
-  replaceTaskSteps,
-  updateTask,
-  updateTaskStep,
+  addProjectStep,
+  completeProjectStep,
+  completeRoutine,
+  createProject,
+  createRoutine,
+  deleteProject,
+  deleteProjectStep,
+  deleteRoutine,
+  getProject,
+  listProjectSteps,
+  listProjects,
+  listRoutineLogs,
+  listRoutines,
+  settleProject,
+  updateRoutine,
 } from '../lib/api'
-import { getType } from '../lib/constants'
+import { PROJECT_LIMIT, ROUTINE_LIMIT } from '../lib/constants'
 import { backgroundUrl } from '../lib/assets'
-import { BOARD_EXTRAS_KEY, BOARD_TASKS_KEY, dueOf, loadBoardExtras, loadBoardTasks } from '../lib/board'
 import { toKey } from '../lib/checkin'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
@@ -29,11 +37,10 @@ const todayLabel = new Date().toLocaleDateString('zh-CN', {
   weekday: 'long',
 })
 
-const FILTERS = [
-  { key: 'all', label: '全部' },
-  { key: 'today', label: '今天' },
-  { key: 'heavy', label: '重事件' },
-  { key: 'done', label: '已完成' },
+const VIEWS = [
+  { key: 'today', label: '今日待办', icon: '☀️' },
+  { key: 'routines', label: '日常事务', icon: '🌱' },
+  { key: 'projects', label: '我的项目', icon: '📦' },
 ]
 
 function startOfToday() {
@@ -42,61 +49,41 @@ function startOfToday() {
   return date
 }
 
-// 老数据可能缺字段，给个默认值，页面不至于空着
-function normalize(task) {
-  const next = {
-    category: 'other',
-    urgency: 'mid',
-    note: '',
-    assignee: '',
-    deliverable: '',
-    status: 'todo',
-    ...task,
-    subtasks: Array.isArray(task.subtasks) ? task.subtasks : [],
-  }
-  if (next.is_done) next.status = 'done'
-  return next
-}
-
 export default function Goals() {
-  const { user, refreshProfile } = useAuth()
+  const { user, profile, refreshProfile } = useAuth()
 
-  const [goals, setGoals] = useState([])
-  const [dbTasks, setDbTasks] = useState([])
-  // 只在「本地旧数据搬进数据库」时还会用到，搬完就是空的
-  const [localTasks, setLocalTasks] = useState(loadBoardTasks)
-  const [extras, setExtras] = useState(loadBoardExtras)
+  const [routines, setRoutines] = useState([])
+  const [logs, setLogs] = useState([])
+  const [projects, setProjects] = useState([])
+  const [steps, setSteps] = useState([])
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [flash, setFlash] = useState('')
   const [busyId, setBusyId] = useState(null)
 
-  const [filter, setFilter] = useState('all')
-  const [expandedIds, setExpandedIds] = useState([])
+  const [view, setView] = useState('today')
   const [showDone, setShowDone] = useState(false)
 
-  const [editor, setEditor] = useState({ open: false, task: null })
+  const [routineEditor, setRoutineEditor] = useState({ open: false, routine: null })
+  const [projectEditor, setProjectEditor] = useState(false)
+  const [detail, setDetail] = useState(null)
+  const [settle, setSettle] = useState({ open: false, project: null })
   const [confirm, setConfirm] = useState(null)
   const [gacha, setGacha] = useState({ open: false, result: null })
-  const migratedRef = useRef(false)
 
   const refresh = useCallback(async () => {
-    const [nextGoals, nextTasks, nextSteps] = await Promise.all([
-      listGoals(),
-      listTasks(),
-      listTaskSteps(),
+    const [nextRoutines, nextLogs, nextProjects, nextSteps] = await Promise.all([
+      listRoutines(),
+      listRoutineLogs(),
+      listProjects(),
+      listProjectSteps(),
     ])
 
-    setGoals(nextGoals)
-    setDbTasks(
-      nextTasks.map((task) => ({
-        ...task,
-        subtasks: nextSteps
-          .filter((step) => step.task_id === task.id)
-          .map((step) => ({ id: step.id, name: step.name, done: step.done })),
-      })),
-    )
+    setRoutines(nextRoutines)
+    setLogs(nextLogs)
+    setProjects(nextProjects)
+    setSteps(nextSteps)
   }, [])
 
   useEffect(() => {
@@ -105,186 +92,61 @@ export default function Goals() {
       .finally(() => setLoading(false))
   }, [refresh])
 
-  // 本地暂存只在搬库失败时才会继续存在，留着让页面正常显示
-  useEffect(() => {
-    try {
-      localStorage.setItem(BOARD_TASKS_KEY, JSON.stringify(localTasks))
-    } catch {
-      // 浏览器禁用本地存储时页面照常能用
-    }
-  }, [localTasks])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(BOARD_EXTRAS_KEY, JSON.stringify(extras))
-    } catch {
-      // 同上
-    }
-  }, [extras])
-
   useEffect(() => {
     if (!flash) return undefined
-    const timer = setTimeout(() => setFlash(''), 2400)
+    const timer = setTimeout(() => setFlash(''), 2800)
     return () => clearTimeout(timer)
   }, [flash])
 
-  const tasks = useMemo(
-    () =>
-      [...localTasks, ...dbTasks].map((task) =>
-        normalize({ ...task, ...(extras[task.id] || {}) }),
-      ),
-    [localTasks, dbTasks, extras],
+  const todayKey = toKey(new Date())
+
+  const logOf = useCallback(
+    (routineId) => logs.find((log) => log.routine_id === routineId && log.day === todayKey),
+    [logs, todayKey],
+  )
+  const everDone = useCallback(
+    (routineId) => logs.some((log) => log.routine_id === routineId),
+    [logs],
   )
 
-  const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
-  const todayKey = toKey(new Date())
-  const isDueToday = (task) => dueOf(task, extras) === todayKey
+  const awardedToday = useMemo(
+    () => logs.filter((log) => log.day === todayKey && log.energy_awarded > 0).length,
+    [logs, todayKey],
+  )
 
-  const unfinished = tasks.filter((task) => !task.is_done)
-  const finished = tasks.filter((task) => task.is_done)
-  const doneToday = finished.filter(
-    (task) => task.done_at && new Date(task.done_at) >= startOfToday(),
+  const routinesTodo = routines.filter((routine) =>
+    routine.is_habit ? !logOf(routine.id) : !everDone(routine.id),
+  )
+  const routinesActive = routines.filter((routine) => routine.is_habit || !everDone(routine.id))
+  const routinesArchived = routines.filter((routine) => !routine.is_habit && everDone(routine.id))
+
+  const activeProjects = projects.filter((project) => project.status === 'active')
+  const doneProjects = projects.filter((project) => project.status === 'done')
+
+  const doneRoutinesToday = routines.filter((routine) => Boolean(logOf(routine.id))).length
+  const doneProjectsToday = doneProjects.filter(
+    (project) => project.completed_at && new Date(project.completed_at) >= startOfToday(),
   ).length
-  const todayTodo = unfinished.filter(isDueToday).length
-  const heavyPending = unfinished.filter((task) => task.type === 'heavy').length
+  const todayDone = doneRoutinesToday + doneProjectsToday
 
-  const counts = {
-    all: unfinished.length,
-    today: todayTodo,
-    heavy: heavyPending,
-    done: finished.length,
-  }
+  const stepsOf = (projectId) => steps.filter((step) => step.project_id === projectId)
 
-  let pendingList = unfinished
-  let doneList = finished
-
-  if (filter === 'today') {
-    pendingList = unfinished.filter(isDueToday)
-    doneList = finished.filter(isDueToday)
-  } else if (filter === 'heavy') {
-    pendingList = unfinished.filter((task) => task.type === 'heavy')
-    doneList = finished.filter((task) => task.type === 'heavy')
-  } else if (filter === 'done') {
-    pendingList = []
-  }
-
-  function toggleExpanded(id) {
-    setExpandedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    )
-  }
-
-  function patchExtras(id, patch) {
-    setExtras((prev) => ({ ...prev, [id]: { ...(prev[id] || {}), ...patch } }))
-  }
-
-  // 一次性把浏览器里攒的待办搬进数据库：先建任务，再写子任务，最后清本地
-  useEffect(() => {
-    if (loading || migratedRef.current || !user) return
-    if (localTasks.length === 0 && Object.keys(extras).length === 0) return
-
-    migratedRef.current = true
-    const localIds = new Set(localTasks.map((task) => task.id))
-
-    ;(async () => {
-      let moved = 0
-      try {
-        for (const item of localTasks) {
-          const extra = extras[item.id] || {}
-          const created = await createTask(user.id, {
-            name: item.name,
-            type: item.type,
-            energyValue: item.energy_value,
-            category: extra.category,
-            urgency: extra.urgency,
-            note: extra.note,
-            assignee: extra.assignee,
-            deliverable: extra.deliverable,
-            dueDate: extra.due_date || null,
-            status: item.is_done ? 'done' : extra.status,
-            isDone: Boolean(item.is_done),
-            doneAt: item.done_at || null,
-          })
-
-          if (Array.isArray(extra.subtasks) && extra.subtasks.length > 0) {
-            await replaceTaskSteps(user.id, created.id, extra.subtasks)
-          }
-
-          // 搬完一条就从本地删一条，中途失败重试也不会重复建
-          setLocalTasks((prev) => prev.filter((entry) => entry.id !== item.id))
-          setExtras((prev) => {
-            const next = { ...prev }
-            delete next[item.id]
-            return next
-          })
-          moved += 1
-        }
-
-        for (const [id, patch] of Object.entries(extras)) {
-          if (localIds.has(id)) continue
-          const task = dbTasks.find((item) => item.id === id)
-          if (!task) continue
-
-          await updateTask(id, {
-            category: patch.category,
-            urgency: patch.urgency,
-            note: patch.note,
-            assignee: patch.assignee,
-            deliverable: patch.deliverable,
-            dueDate: patch.due_date,
-            status: task.is_done ? 'done' : patch.status,
-          })
-
-          if (Array.isArray(patch.subtasks)) {
-            await replaceTaskSteps(user.id, id, patch.subtasks)
-          }
-
-          setExtras((prev) => {
-            const next = { ...prev }
-            delete next[id]
-            return next
-          })
-        }
-
-        setLocalTasks([])
-        setExtras({})
-        await refresh()
-        setFlash(moved > 0 ? `本地待办已搬进数据库，共 ${moved} 条` : '待办补充信息已同步到数据库')
-      } catch (err) {
-        migratedRef.current = false
-        setFlash(`搬库没完成：${err.message}`)
-      }
-    })()
-  }, [loading, user, localTasks, extras, dbTasks, refresh])
-
-  async function handleCreate(payload) {
+  async function handleCreateRoutine(payload) {
     if (!user) {
       setFlash('登录状态失效了，刷新一下再试')
       return
     }
+    if (routinesActive.length >= ROUTINE_LIMIT) {
+      setFlash(`最多同时养 ${ROUTINE_LIMIT} 个日常，先删一个再加`)
+      return
+    }
 
-    setBusyId('new')
+    setBusyId('routine-new')
     try {
-      const created = await createTask(user.id, {
-        name: payload.name,
-        type: payload.type,
-        energyValue: getType(payload.type).energy,
-        category: payload.category,
-        urgency: payload.urgency,
-        note: payload.note,
-        assignee: payload.assignee,
-        deliverable: payload.deliverable,
-        dueDate: payload.dueDate || null,
-        status: 'todo',
-      })
-
-      if (payload.subtasks.length > 0) {
-        await replaceTaskSteps(user.id, created.id, payload.subtasks)
-      }
-
-      setEditor({ open: false, task: null })
+      await createRoutine(user.id, payload)
+      setRoutineEditor({ open: false, routine: null })
       await refresh()
-      setFlash('贴好了，先做第一步吧')
+      setFlash(payload.isHabit ? '加好了，明天它还会在这儿等你' : '加好了')
     } catch (err) {
       setFlash(err.message)
     } finally {
@@ -292,48 +154,12 @@ export default function Goals() {
     }
   }
 
-  async function handleUpdate(task, payload) {
-    setBusyId(task.id)
+  async function handleUpdateRoutine(routine, payload) {
+    setBusyId(routine.id)
     try {
-      if (task.local) {
-        setLocalTasks((prev) =>
-          prev.map((item) =>
-            item.id === task.id
-              ? {
-                  ...item,
-                  name: payload.name,
-                  type: payload.type,
-                  energy_value: getType(payload.type).energy,
-                }
-              : item,
-          ),
-        )
-        patchExtras(task.id, {
-          category: payload.category,
-          urgency: payload.urgency,
-          note: payload.note,
-          assignee: payload.assignee,
-          deliverable: payload.deliverable,
-          subtasks: payload.subtasks,
-          due_date: payload.dueDate || null,
-        })
-      } else {
-        await updateTask(task.id, {
-          name: payload.name,
-          type: payload.type,
-          energyValue: getType(payload.type).energy,
-          category: payload.category,
-          urgency: payload.urgency,
-          note: payload.note,
-          assignee: payload.assignee,
-          deliverable: payload.deliverable,
-          dueDate: payload.dueDate || null,
-        })
-        await replaceTaskSteps(user.id, task.id, payload.subtasks)
-        await refresh()
-      }
-
-      setEditor({ open: false, task: null })
+      await updateRoutine(routine.id, payload)
+      setRoutineEditor({ open: false, routine: null })
+      await refresh()
       setFlash('改好了')
     } catch (err) {
       setFlash(err.message)
@@ -342,145 +168,166 @@ export default function Goals() {
     }
   }
 
-  async function handleDelete(task) {
+  async function handleDeleteRoutine(routine) {
     setConfirm(null)
     try {
-      if (task.local) {
-        setLocalTasks((prev) => prev.filter((item) => item.id !== task.id))
-      } else {
-        await deleteTask(task.id)
-        await refresh()
-      }
-      setExtras((prev) => {
-        const next = { ...prev }
-        delete next[task.id]
-        return next
-      })
-      setFlash('撕掉了')
+      await deleteRoutine(routine.id)
+      await refresh()
+      setFlash('删掉了')
     } catch (err) {
       setFlash(err.message)
     }
   }
 
-  async function finish(task) {
+  async function handleCompleteRoutine(routine) {
     if (!user) {
       setFlash('登录状态失效了，刷新一下再试')
       return
     }
 
-    setBusyId(task.id)
+    setBusyId(routine.id)
     try {
-      if (task.local) {
-        setLocalTasks((prev) =>
-          prev.map((item) =>
-            item.id === task.id
-              ? { ...item, is_done: true, done_at: new Date().toISOString() }
-              : item,
-          ),
+      const { energyGained, capped, repeated } = await completeRoutine(user.id, routine, todayKey)
+      if (!repeated) {
+        setFlash(
+          energyGained > 0 ? '元气 +1' : capped ? '今日元气已满，但习惯还在发光哦～' : '完成啦',
         )
-        patchExtras(task.id, { status: 'done' })
-        setFlash('完成啦，这条还在本地，接库后会一起搬过去')
-      } else {
-        const { energyGained, needsGacha } = await completeTask(user.id, task)
-
-        if (needsGacha) {
-          const result = await openGacha(user.id, 'heavy')
-          setGacha({ open: true, result })
-        } else if (energyGained > 0) {
-          setFlash(`元气 +${energyGained}`)
-        } else {
-          setFlash('完成啦')
-        }
-
-        await refresh()
-        await refreshProfile()
       }
+      await refresh()
+      await refreshProfile()
     } catch (err) {
       setFlash(err.message)
     } finally {
       setBusyId(null)
-      setConfirm(null)
     }
   }
 
-  function handleComplete(task) {
-    if (task.is_done || busyId) return
-
-    if (task.type === 'heavy') {
-      const subtasks = task.subtasks || []
-      const left = subtasks.filter((item) => !item.done).length
-      if (left > 0) {
-        setFlash(`还有 ${left} 个子任务没勾完，先把它们做完`)
-        return
-      }
-      setConfirm({ kind: 'heavy', task })
+  async function handleCreateProject(payload) {
+    if (!user) {
+      setFlash('登录状态失效了，刷新一下再试')
+      return
+    }
+    if (activeProjects.length >= PROJECT_LIMIT) {
+      setFlash(`最多同时进行 ${PROJECT_LIMIT} 个项目`)
       return
     }
 
-    finish(task)
-  }
-
-  async function handleToggleSubtask(task, item) {
-    if (task.is_done || busyId) return
-
-    const nextDone = !item.done
-    const next = (task.subtasks || []).map((step) =>
-      step.id === item.id ? { ...step, done: nextDone } : step,
-    )
-
-    if (task.local) {
-      patchExtras(task.id, { subtasks: next })
-    } else {
-      setDbTasks((prev) =>
-        prev.map((entry) => (entry.id === task.id ? { ...entry, subtasks: next } : entry)),
-      )
-      try {
-        await updateTaskStep(item.id, nextDone)
-      } catch (err) {
-        setFlash(err.message)
-        await refresh()
-        return
-      }
-    }
-
-    if (task.type === 'heavy' && next.length > 0 && next.every((step) => step.done)) {
-      setConfirm({ kind: 'heavy', task: { ...task, subtasks: next } })
-    }
-  }
-
-  async function handleAssign(task, day) {
-    if (task.local) {
-      patchExtras(task.id, { due_date: day })
-      return
-    }
-
+    setBusyId('project-new')
     try {
-      await updateTask(task.id, { dueDate: day })
+      const created = await createProject(user.id, payload)
+      setProjectEditor(false)
       await refresh()
+      setDetail(created)
+      setFlash('项目建好了，先拆几步出来')
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function openProject(project) {
+    setDetail(project)
+    try {
+      const full = await getProject(project.id)
+      if (full) setDetail((prev) => (prev && prev.id === full.id ? { ...prev, ...full } : prev))
     } catch (err) {
       setFlash(err.message)
     }
   }
 
-  function renderRow(task) {
-    return (
-      <TaskRow
-        key={task.id}
-        task={task}
-        goalTitle={goalTitle(task.goal_id)}
-        expanded={expandedIds.includes(task.id)}
-        busy={busyId === task.id}
-        onToggleExpand={() => toggleExpanded(task.id)}
-        onComplete={() => handleComplete(task)}
-        onToggleStep={(item) => handleToggleSubtask(task, item)}
-        onEdit={() => setEditor({ open: true, task })}
-        onDelete={() => setConfirm({ kind: 'delete', task })}
-        onAssign={(day) => handleAssign(task, day)}
-      />
-    )
+  async function handleAddStep(project, name) {
+    if (!user || !project) return
+    setBusyId(project.id)
+    try {
+      await addProjectStep(user.id, project.id, name, stepsOf(project.id).length)
+      await refresh()
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
   }
 
-  const showDoneList = filter === 'done' || showDone
+  async function handleDeleteStep(step) {
+    setBusyId(step.id)
+    try {
+      await deleteProjectStep(step.id)
+      await refresh()
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleToggleStep(project, step) {
+    if (!user || !step || step.done) return
+    setBusyId(step.id)
+    try {
+      const { energyGained } = await completeProjectStep(user.id, step)
+      if (energyGained > 0) setFlash('元气 +1')
+
+      const remaining = stepsOf(project.id).filter((item) => !item.done && item.id !== step.id).length
+      if (remaining === 0) setSettle({ open: true, project })
+
+      await refresh()
+      await refreshProfile()
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleSettle(payload) {
+    const project = settle.project
+    if (!user || !project) return
+
+    setBusyId(project.id)
+    try {
+      const result = await settleProject(user.id, project, payload)
+      setSettle({ open: false, project: null })
+      setDetail(null)
+      setGacha({ open: true, result })
+      await refresh()
+      await refreshProfile()
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleDeleteProject(project) {
+    setConfirm(null)
+    try {
+      await deleteProject(project.id)
+      setDetail(null)
+      await refresh()
+      setFlash('项目删掉了')
+    } catch (err) {
+      setFlash(err.message)
+    }
+  }
+
+  const counts = {
+    today: routinesTodo.length + activeProjects.length,
+    routines: routinesTodo.length,
+    projects: activeProjects.length,
+  }
+
+  const renderRoutine = (routine, showEdit) => (
+    <RoutineRow
+      key={routine.id}
+      routine={routine}
+      done={Boolean(logOf(routine.id)) || (!routine.is_habit && everDone(routine.id))}
+      busy={busyId === routine.id}
+      showEdit={showEdit}
+      onComplete={() => handleCompleteRoutine(routine)}
+      onEdit={() => setRoutineEditor({ open: true, routine })}
+    />
+  )
 
   return (
     <>
@@ -499,44 +346,48 @@ export default function Goals() {
         style={{ right: 'var(--lock-gutter, 0px)' }}
       />
 
-      <header className="animate-rise flex flex-wrap items-start justify-between gap-3">
+      <header className="animate-rise flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm text-ink-soft">{todayLabel}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">待办</h1>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight">待办</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => setEditor({ open: true, task: null })}
-          className="rounded-full bg-sun px-5 py-2.5 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition hover:brightness-[1.03]"
-        >
-          ＋ 新建待办
-        </button>
+        <p className="text-sm text-ink-soft">
+          元气{' '}
+          <span className="text-lg font-semibold tabular-nums text-sun">{profile?.energy ?? 0}</span>
+          <span className="mx-2 text-line">·</span>
+          今日完成 <span className="tabular-nums text-ink">{todayDone}</span> 件
+        </p>
       </header>
 
       {error && (
-        <p className="animate-rise mt-4 rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
+        <p className="animate-rise mt-4 rounded-xl bg-berry/10 px-4 py-2.5 text-sm text-berry">
+          {error}
+        </p>
       )}
 
-      <div className="animate-rise mt-5 grid gap-4 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-start">
-        {/* 左：极简筛选 */}
-        <aside className="sm:sticky sm:top-24">
-          <nav className="flex gap-1 overflow-x-auto rounded-[16px] bg-[#fffdf7]/80 p-1.5 ring-1 ring-white/60 backdrop-blur-[2px] sm:flex-col">
-            {FILTERS.map((item) => {
-              const active = filter === item.key
+      <div className="animate-rise mt-6 grid gap-5 lg:grid-cols-[210px_minmax(0,1fr)] lg:items-start">
+        {/* 左：三个模块 */}
+        <aside className="lg:sticky lg:top-24">
+          <nav className="flex gap-1 overflow-x-auto rounded-[18px] bg-[#fffdf7]/85 p-2 ring-1 ring-white/60 backdrop-blur-[2px] lg:flex-col">
+            {VIEWS.map((item) => {
+              const active = view === item.key
               return (
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => setFilter(item.key)}
+                  onClick={() => setView(item.key)}
                   aria-pressed={active}
-                  className={`flex shrink-0 items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm transition ${
+                  className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-base transition lg:justify-between ${
                     active
                       ? 'bg-sun-soft font-medium text-ink'
                       : 'text-ink-soft hover:bg-cream hover:text-ink'
                   }`}
                 >
-                  <span>{item.label}</span>
-                  <span className="text-[11px] tabular-nums text-ink-soft">{counts[item.key]}</span>
+                  <span className="flex items-center gap-2 whitespace-nowrap">
+                    <span aria-hidden>{item.icon}</span>
+                    {item.label}
+                  </span>
+                  <span className="text-sm tabular-nums text-ink-soft">{counts[item.key]}</span>
                 </button>
               )
             })}
@@ -544,93 +395,276 @@ export default function Goals() {
 
           <Link
             to="/todo"
-            className="mt-2 hidden items-center justify-between rounded-xl bg-white/60 px-3 py-2 text-[11px] text-ink-soft transition hover:bg-white hover:text-ink sm:flex"
+            className="mt-2 hidden items-center justify-between rounded-xl bg-white/60 px-3 py-2.5 text-sm text-ink-soft transition hover:bg-white hover:text-ink lg:flex"
           >
-            <span>打开打卡日历</span>
+            <span>🗓 打卡日历</span>
             <span>→</span>
           </Link>
         </aside>
 
-        {/* 右：单列任务流 */}
-        <section>
-          <p className="text-[11px] leading-relaxed text-ink-soft">
-            今日任务 <span className="tabular-nums text-ink">{todayTodo}</span> · 重事件{' '}
-            <span className="tabular-nums text-ink">{heavyPending}</span> · 今日完成{' '}
-            <span className="tabular-nums text-ink">{doneToday}</span>
-          </p>
+        {/* 右：内容区 */}
+        <div>
+          {loading ? (
+            <p className="px-1 text-sm text-ink-soft">正在读取…</p>
+          ) : view === 'today' ? (
+            <section className="space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-semibold tracking-tight">今天要做的事</h2>
+                  <p className="mt-1 text-sm text-ink-soft">点左边的大圆圈就算完成，不用确认。</p>
+                </div>
+                <p className="rounded-full bg-white/70 px-3 py-1.5 text-sm text-ink-soft">
+                  日常 <span className="tabular-nums text-ink">{routinesTodo.length}</span> · 项目{' '}
+                  <span className="tabular-nums text-ink">{activeProjects.length}</span>
+                </p>
+              </div>
 
-          <div className="mt-3 space-y-2.5">
-            {loading ? (
-              <p className="px-1 text-xs text-ink-soft">正在读取…</p>
-            ) : pendingList.length === 0 ? (
-              <p className="rounded-[14px] bg-[#fffdf7]/80 px-4 py-8 text-center text-[11px] leading-relaxed text-ink-soft">
-                {filter === 'done'
-                  ? '还没有完成的任务。做完一件，它会出现在这里。'
-                  : '这里还没有待办。点右上角「新建待办」写一条。'}
-              </p>
-            ) : (
-              pendingList.map(renderRow)
-            )}
-          </div>
+              <div>
+                <p className="mb-2 text-base font-medium text-ink-soft">日常</p>
+                {routinesTodo.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {routinesTodo.map((routine) => renderRoutine(routine, false))}
+                  </div>
+                ) : (
+                  <p className="rounded-[16px] bg-[#fffdf7]/80 px-4 py-5 text-sm leading-relaxed text-ink-soft">
+                    今天的日常都勾完了，去喝口水吧。
+                  </p>
+                )}
+              </div>
 
-          {doneList.length > 0 && (
-            <div className="mt-5">
-              <button
-                type="button"
-                onClick={() => setShowDone((open) => !open)}
-                aria-expanded={showDoneList}
-                className="flex w-full items-center justify-between rounded-[14px] bg-[#fffdf7]/80 px-4 py-2.5 text-[12px] text-ink-soft ring-1 ring-white/60 transition hover:text-ink"
-              >
-                <span>
-                  已完成 <span className="tabular-nums">{doneList.length}</span>
+              <div>
+                <p className="mb-2 text-base font-medium text-ink-soft">项目</p>
+                {activeProjects.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {activeProjects.map((project) => (
+                      <ProjectCard
+                        key={project.id}
+                        project={project}
+                        steps={stepsOf(project.id)}
+                        onOpen={openProject}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-[16px] bg-[#fffdf7]/80 px-4 py-5 text-sm leading-relaxed text-ink-soft">
+                    还没有进行中的项目，去「我的项目」建一个。
+                  </p>
+                )}
+              </div>
+            </section>
+          ) : view === 'routines' ? (
+            <section className="space-y-5">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-semibold tracking-tight">日常事务</h2>
+                  <p className="mt-1 text-sm text-ink-soft">
+                    每天前 5 个完成的日常各 +1 元气，之后只记习惯、不再加元气。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRoutineEditor({ open: true, routine: null })}
+                  disabled={routinesActive.length >= ROUTINE_LIMIT}
+                  className="rounded-full bg-sun px-5 py-2.5 text-base font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition hover:brightness-[1.03] disabled:opacity-45"
+                >
+                  ＋ 新建日常
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+                <span className="rounded-full bg-white/70 px-3 py-1">
+                  {routinesActive.length}/{ROUTINE_LIMIT} 个日常
                 </span>
-                <span className="text-[11px]">
-                  {showDoneList ? '收起' : '展开'}
-                  <span
-                    aria-hidden
-                    className={`ml-1 inline-block transition-transform ${
-                      showDoneList ? 'rotate-180' : ''
-                    }`}
-                  >
-                    ⌄
-                  </span>
+                <span className="rounded-full bg-white/70 px-3 py-1">
+                  今天已拿元气 {awardedToday}/5
                 </span>
-              </button>
+              </div>
 
-              {showDoneList && (
-                <div className="mt-2.5 space-y-2.5">{doneList.map(renderRow)}</div>
+              {routinesActive.length > 0 ? (
+                <div className="space-y-2.5">
+                  {routinesActive.map((routine) => renderRoutine(routine, true))}
+                </div>
+              ) : (
+                <p className="rounded-[16px] bg-[#fffdf7]/80 px-4 py-8 text-center text-sm leading-relaxed text-ink-soft">
+                  还没有日常。先加一条明天也愿意做的事。
+                </p>
               )}
-            </div>
+
+              {routinesArchived.length > 0 && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDone((open) => !open)}
+                    aria-expanded={showDone}
+                    className="flex w-full items-center justify-between rounded-[16px] bg-[#fffdf7]/80 px-4 py-2.5 text-sm text-ink-soft ring-1 ring-white/60 transition hover:text-ink"
+                  >
+                    <span>
+                      已完成的一次性日常{' '}
+                      <span className="tabular-nums">{routinesArchived.length}</span>
+                    </span>
+                    <span>
+                      {showDone ? '收起' : '展开'}
+                      <span
+                        aria-hidden
+                        className={`ml-1 inline-block transition-transform ${
+                          showDone ? 'rotate-180' : ''
+                        }`}
+                      >
+                        ⌄
+                      </span>
+                    </span>
+                  </button>
+
+                  {showDone && (
+                    <div className="mt-2.5 space-y-2.5">
+                      {routinesArchived.map((routine) => renderRoutine(routine, true))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="space-y-5">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-semibold tracking-tight">我的项目</h2>
+                  <p className="mt-1 text-sm text-ink-soft">
+                    子任务全部勾完后，要交一份结算手账才能开盒。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProjectEditor(true)}
+                  disabled={activeProjects.length >= PROJECT_LIMIT}
+                  className="rounded-full bg-sun px-5 py-2.5 text-base font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition hover:brightness-[1.03] disabled:opacity-45"
+                >
+                  ＋ 新建项目
+                </button>
+              </div>
+
+              <p className="w-fit rounded-full bg-white/70 px-3 py-1 text-sm text-ink-soft">
+                进行中 {activeProjects.length}/{PROJECT_LIMIT} 个
+              </p>
+
+              {activeProjects.length > 0 ? (
+                <div className="space-y-2.5">
+                  {activeProjects.map((project) => (
+                    <ProjectCard
+                      key={project.id}
+                      project={project}
+                      steps={stepsOf(project.id)}
+                      onOpen={openProject}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-[16px] bg-[#fffdf7]/80 px-4 py-8 text-center text-sm leading-relaxed text-ink-soft">
+                  还没有进行中的项目。想清楚要交付什么，再来建。
+                </p>
+              )}
+
+              {doneProjects.length > 0 && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDone((open) => !open)}
+                    aria-expanded={showDone}
+                    className="flex w-full items-center justify-between rounded-[16px] bg-[#fffdf7]/80 px-4 py-2.5 text-sm text-ink-soft ring-1 ring-white/60 transition hover:text-ink"
+                  >
+                    <span>
+                      已完成的项目 <span className="tabular-nums">{doneProjects.length}</span>
+                    </span>
+                    <span>
+                      {showDone ? '收起' : '展开'}
+                      <span
+                        aria-hidden
+                        className={`ml-1 inline-block transition-transform ${
+                          showDone ? 'rotate-180' : ''
+                        }`}
+                      >
+                        ⌄
+                      </span>
+                    </span>
+                  </button>
+
+                  {showDone && (
+                    <div className="mt-2.5 space-y-2.5">
+                      {doneProjects.map((project) => (
+                        <ProjectCard
+                          key={project.id}
+                          project={project}
+                          steps={stepsOf(project.id)}
+                          onOpen={openProject}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           )}
-        </section>
+        </div>
       </div>
 
-      <TaskDrawer
-        open={editor.open}
-        initial={editor.task}
-        busy={busyId === 'new' || (editor.task ? busyId === editor.task.id : false)}
-        onClose={() => setEditor({ open: false, task: null })}
+      <RoutineModal
+        open={routineEditor.open}
+        initial={routineEditor.routine}
+        remaining={ROUTINE_LIMIT - routinesActive.length}
+        busy={busyId === 'routine-new' || busyId === routineEditor.routine?.id}
+        onClose={() => setRoutineEditor({ open: false, routine: null })}
         onSubmit={(payload) =>
-          editor.task ? handleUpdate(editor.task, payload) : handleCreate(payload)
+          routineEditor.routine
+            ? handleUpdateRoutine(routineEditor.routine, payload)
+            : handleCreateRoutine(payload)
         }
+      />
+
+      <ProjectModal
+        open={projectEditor}
+        busy={busyId === 'project-new'}
+        activeCount={activeProjects.length}
+        limit={PROJECT_LIMIT}
+        onClose={() => setProjectEditor(false)}
+        onSubmit={handleCreateProject}
+      />
+
+      <ProjectDetail
+        open={Boolean(detail)}
+        project={detail}
+        steps={detail ? stepsOf(detail.id) : []}
+        busy={Boolean(busyId)}
+        onClose={() => setDetail(null)}
+        onAddStep={(name) => handleAddStep(detail, name)}
+        onToggleStep={(step) => handleToggleStep(detail, step)}
+        onDeleteStep={handleDeleteStep}
+        onSettle={() => setSettle({ open: true, project: detail })}
+        onDelete={() => setConfirm({ kind: 'project', project: detail })}
+      />
+
+      <SettlementModal
+        open={settle.open}
+        project={settle.project}
+        busy={busyId === settle.project?.id}
+        onClose={() => setSettle({ open: false, project: null })}
+        onSubmit={handleSettle}
       />
 
       <ConfirmDialog
         open={Boolean(confirm)}
-        tone={confirm?.kind === 'delete' ? 'berry' : 'sun'}
-        title={confirm?.kind === 'delete' ? '要删掉这条待办吗？' : '大项目搞定啦！'}
+        tone="berry"
+        title={confirm?.kind === 'project' ? '要删掉这个项目吗？' : '要删掉这条日常吗？'}
         body={
-          confirm?.kind === 'delete'
-            ? `「${confirm?.task?.name || ''}」删除后找不回来。`
-            : '准备开启你的专属盲盒！'
+          confirm?.kind === 'project'
+            ? `「${confirm?.project?.name || ''}」的子任务和已完成记录会一起消失。`
+            : `「${confirm?.routine?.name || ''}」的完成记录会一起消失。`
         }
-        confirmLabel={confirm?.kind === 'delete' ? '删除' : '开盲盒'}
-        cancelLabel={confirm?.kind === 'delete' ? '算了' : '再等等'}
+        confirmLabel="删除"
+        cancelLabel="算了"
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           if (!confirm) return
-          if (confirm.kind === 'delete') handleDelete(confirm.task)
-          else finish(confirm.task)
+          if (confirm.kind === 'project') handleDeleteProject(confirm.project)
+          else handleDeleteRoutine(confirm.routine)
         }}
       />
 

@@ -1,0 +1,84 @@
+import { BOX_TYPES, durationOf } from '../lib/constants'
+import { dueLabel } from '../lib/board'
+import { daysUntil } from '../lib/dates'
+
+export default function ProjectCard({ project, steps, onOpen }) {
+  const total = steps.length
+  const doneCount = steps.filter((step) => step.done).length
+  const percent = total ? Math.round((doneCount / total) * 100) : 0
+  const box = BOX_TYPES[project.box_type] || BOX_TYPES.card
+  const duration = durationOf(project.duration)
+  const left = daysUntil(project.due_date)
+  const finished = project.status === 'done'
+  const overdue = left !== null && left < 0 && !finished
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen?.(project)}
+      className={`relative w-full overflow-hidden rounded-[20px] p-4 text-left ring-1 transition ${
+        finished
+          ? 'bg-[#f7efe2]/85 ring-[#eee0ce]'
+          : 'bg-[#fffdf7] ring-[#f0e3d6] shadow-[0_18px_30px_-26px_rgba(122,106,96,0.8)] hover:ring-sun/50'
+      }`}
+    >
+      <span
+        aria-hidden
+        className={`absolute inset-y-0 left-0 w-1.5 ${finished ? 'bg-mint/40' : 'bg-sun/35'}`}
+      />
+
+      <div className="flex items-start gap-3 pl-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3
+              className={`truncate text-[17px] font-semibold ${
+                finished ? 'text-ink-soft' : 'text-ink'
+              }`}
+            >
+              {project.name}
+            </h3>
+            <span className="shrink-0 rounded-full bg-berry/8 px-2 py-0.5 text-sm text-berry">
+              {box.icon} {box.label}
+            </span>
+          </div>
+
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
+            <span>{duration.label}</span>
+            <span>📅 {dueLabel(project.due_date)}</span>
+            {finished ? (
+              <span>已结算</span>
+            ) : (
+              <span className={overdue ? 'text-berry' : ''}>
+                {overdue ? `超期 ${Math.abs(left)} 天` : left === 0 ? '今天截止' : `还剩 ${left} 天`}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <span aria-hidden className="mt-1 shrink-0 text-lg text-ink-soft">
+          ›
+        </span>
+      </div>
+
+      <div className="mt-3 flex items-center gap-3 pl-2">
+        <span className="shrink-0 text-sm text-ink-soft">
+          {total ? `${doneCount}/${total} 个子任务` : '还没拆子任务'}
+        </span>
+        <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[#efe1cf]">
+          <span
+            className={`block h-full rounded-full transition-[width] duration-300 ${
+              finished ? 'bg-mint' : 'bg-sun'
+            }`}
+            style={{ width: `${percent}%` }}
+          />
+        </span>
+      </div>
+
+      {finished && project.proof_note && (
+        <p className="mt-2.5 line-clamp-2 pl-2 text-sm leading-relaxed text-ink-soft">
+          成果：{project.proof_note}
+        </p>
+      )}
+    </button>
+  )
+}

@@ -252,3 +252,115 @@ grant select, insert, update, delete on
   public.day_checkins,
   public.task_steps
 to authenticated;
+
+-- ---------------------------------------------------------------
+-- 9. 待办重构：日常任务（routines / routine_logs）
+--    routines = 日常条目；is_habit 为「习惯日常」，靠「当天有没有记录」判断勾没勾，
+--    所以次日自动变回未完成，不需要定时任务去重置。
+--    routine_logs 一天一条（routine_id + day 唯一），同时记录当天是否拿到元气，
+--    用来算「每日前 5 个完成 +1 元气」。
+-- ---------------------------------------------------------------
+create table if not exists public.routines (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 30),
+  is_habit boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.routine_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  routine_id uuid not null references public.routines (id) on delete cascade,
+  day date not null,
+  energy_awarded integer not null default 0 check (energy_awarded between 0 and 1),
+  done_at timestamptz not null default now(),
+  unique (routine_id, day)
+);
+
+-- ---------------------------------------------------------------
+-- 10. 待办重构：项目（projects / project_steps）
+--    duration 只是展示分类（周 / 月 / 长期）；
+--    box_type 在创建时按「截止日期 − 当天」的天数定档：≤7 盲卡 / ≤60 盲袋 / >60 盲盒。
+--    proof_note 必填（结算手账的成果说明），proof_image 存压缩后的图片 data URL，
+--    跟着账号走，不额外建 Storage。
+-- ---------------------------------------------------------------
+create table if not exists public.projects (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 60),
+  duration text not null default 'week' check (duration in ('week', 'month', 'long')),
+  due_date date not null,
+  box_type text not null default 'card' check (box_type in ('card', 'bag', 'box')),
+  status text not null default 'active' check (status in ('active', 'done')),
+  proof_note text,
+  proof_image text,
+  completed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.project_steps (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  project_id uuid not null references public.projects (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 60),
+  done boolean not null default false,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists routines_user_idx on public.routines (user_id, created_at);
+create index if not exists routine_logs_day_idx on public.routine_logs (user_id, day);
+create index if not exists projects_user_idx on public.projects (user_id, status, created_at desc);
+create index if not exists project_steps_project_idx on public.project_steps (project_id, sort_order);
+
+alter table public.routines enable row level security;
+alter table public.routine_logs enable row level security;
+alter table public.projects enable row level security;
+alter table public.project_steps enable row level security;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['routines', 'routine_logs', 'projects', 'project_steps']
+  loop
+    execute format('drop policy if exists %I on public.%I', t || '_select_own', t);
+    execute format(
+      'create policy %I on public.%I for select using (auth.uid() = user_id)',
+      t || '_select_own', t
+    );
+
+    execute format('drop policy if exists %I on public.%I', t || '_insert_own', t);
+    execute format(
+      'create policy %I on public.%I for insert with check (auth.uid() = user_id)',
+      t || '_insert_own', t
+    );
+
+    execute format('drop policy if exists %I on public.%I', t || '_update_own', t);
+    execute format(
+      'create policy %I on public.%I for update using (auth.uid() = user_id) with check (auth.uid() = user_id)',
+      t || '_update_own', t
+    );
+
+    execute format('drop policy if exists %I on public.%I', t || '_delete_own', t);
+    execute format(
+      'create policy %I on public.%I for delete using (auth.uid() = user_id)',
+      t || '_delete_own', t
+    );
+  end loop;
+end
+$$;
+
+grant select, insert, update, delete on
+  public.routines,
+  public.routine_logs,
+  public.projects,
+  public.project_steps
+to authenticated;
+
+-- 项目完成也要开盒，来源多一个 project
+alter table public.gacha_records drop constraint if exists gacha_records_source_check;
+alter table public.gacha_records
+  add constraint gacha_records_source_check
+  check (source in ('heavy', 'energy', 'ticket', 'project'));

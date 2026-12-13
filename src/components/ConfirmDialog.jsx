@@ -48,7 +48,7 @@ export default function ConfirmDialog({
 
   return (
     <div
-      className={`fixed inset-0 z-[55] grid place-items-center overflow-hidden p-4 ${
+      className={`fixed inset-0 z-[80] grid place-items-center overflow-hidden p-4 ${
         open ? '' : 'pointer-events-none'
       }`}
       aria-hidden={!open}

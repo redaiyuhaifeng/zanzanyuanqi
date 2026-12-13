@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { drawCard } from './gacha'
-import { CHECKIN_ENERGY, ENERGY_THRESHOLD } from './constants'
+import { CHECKIN_ENERGY, ENERGY_THRESHOLD, PROJECT_STEP_ENERGY, ROUTINE_ENERGY, ROUTINE_ENERGY_LIMIT } from './constants'
 import { currentStreak, isoWeekKey, weekDoneCount } from './stats'
 
 export async function getProfile(userId) {
@@ -459,4 +459,243 @@ export async function claimMilestoneTicket(userId) {
   }
 
   return { granted: true, message: '稀有券 +1，可以在图鉴页直接开盒。' }
+}
+
+// ---------------- 日常任务 ----------------
+
+// 记元气流水 + 更新总量，日常与项目子任务共用
+async function awardEnergy(userId, amount, reason, note) {
+  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
+    user_id: userId,
+    delta: amount,
+    reason,
+    note,
+  })
+  if (ledgerError) throw ledgerError
+
+  const profile = await getProfile(userId)
+  const energy = (profile?.energy ?? 0) + amount
+
+  const { error: profileError } = await supabase
+    .from('profiles')
+    .update({ energy })
+    .eq('id', userId)
+  if (profileError) throw profileError
+
+  return energy
+}
+
+export async function listRoutines() {
+  const { data, error } = await supabase
+    .from('routines')
+    .select('*')
+    .order('created_at', { ascending: true })
+
+  if (error) throw error
+  return data ?? []
+}
+
+export async function createRoutine(userId, { name, isHabit = false }) {
+  const { data, error } = await supabase
+    .from('routines')
+    .insert({ user_id: userId, name, is_habit: isHabit })
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
+}
+
+export async function updateRoutine(routineId, patch) {
+  const columns = { name: patch.name, is_habit: patch.isHabit }
+  Object.keys(columns).forEach((key) => {
+    if (columns[key] === undefined) delete columns[key]
+  })
+
+  const { error } = await supabase.from('routines').update(columns).eq('id', routineId)
+  if (error) throw error
+}
+
+export async function deleteRoutine(routineId) {
+  const { error } = await supabase.from('routines').delete().eq('id', routineId)
+  if (error) throw error
+}
+
+// 日常的全部完成记录（每人数据量很小，一次取回，页面自己算今天 / 历史）
+export async function listRoutineLogs() {
+  const { data, error } = await supabase
+    .from('routine_logs')
+    .select('routine_id, day, energy_awarded, done_at')
+    .order('day', { ascending: false })
+
+  if (error) throw error
+  return data ?? []
+}
+
+// 勾一个日常：当天没记录就插入；当天前 5 个各 +1 元气，第 6 个起只打勾
+export async function completeRoutine(userId, routine, day) {
+  const { data: existing, error: findError } = await supabase
+    .from('routine_logs')
+    .select('id')
+    .eq('routine_id', routine.id)
+    .eq('day', day)
+    .maybeSingle()
+
+  if (findError) throw findError
+  if (existing) return { energyGained: 0, capped: false, repeated: true }
+
+  const { count, error: countError } = await supabase
+    .from('routine_logs')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('day', day)
+    .gt('energy_awarded', 0)
+
+  if (countError) throw countError
+
+  const gained = (count ?? 0) < ROUTINE_ENERGY_LIMIT ? ROUTINE_ENERGY : 0
+
+  const { error: insertError } = await supabase.from('routine_logs').insert({
+    user_id: userId,
+    routine_id: routine.id,
+    day,
+    energy_awarded: gained,
+  })
+
+  if (insertError) {
+    // 两个页面同时点，唯一键会拦下第二条，当作已经完成
+    if (insertError.code === '23505') return { energyGained: 0, capped: false, repeated: true }
+    throw insertError
+  }
+
+  if (gained > 0) await awardEnergy(userId, gained, 'checkin', routine.name)
+
+  return { energyGained: gained, capped: gained === 0, repeated: false }
+}
+
+// ---------------- 项目 ----------------
+
+// 列表不带 proof_image：成果图可能几十 KB，只在打开详情时取
+export async function listProjects() {
+  const { data, error } = await supabase
+    .from('projects')
+    .select('id, user_id, name, duration, due_date, box_type, status, proof_note, completed_at, created_at')
+    .order('created_at', { ascending: true })
+
+  if (error) throw error
+  return data ?? []
+}
+
+export async function getProject(projectId) {
+  const { data, error } = await supabase
+    .from('projects')
+    .select('*')
+    .eq('id', projectId)
+    .maybeSingle()
+
+  if (error) throw error
+  return data
+}
+
+export async function createProject(userId, { name, duration, dueDate, boxType }) {
+  const { data, error } = await supabase
+    .from('projects')
+    .insert({
+      user_id: userId,
+      name,
+      duration,
+      due_date: dueDate,
+      box_type: boxType,
+    })
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
+}
+
+export async function updateProject(projectId, patch) {
+  const columns = { name: patch.name, duration: patch.duration, due_date: patch.dueDate }
+  Object.keys(columns).forEach((key) => {
+    if (columns[key] === undefined) delete columns[key]
+  })
+
+  const { error } = await supabase.from('projects').update(columns).eq('id', projectId)
+  if (error) throw error
+}
+
+export async function deleteProject(projectId) {
+  const { error } = await supabase.from('projects').delete().eq('id', projectId)
+  if (error) throw error
+}
+
+export async function listProjectSteps() {
+  const { data, error } = await supabase
+    .from('project_steps')
+    .select('*')
+    .order('sort_order', { ascending: true })
+
+  if (error) throw error
+  return data ?? []
+}
+
+export async function addProjectStep(userId, projectId, name, sortOrder = 0) {
+  const { data, error } = await supabase
+    .from('project_steps')
+    .insert({
+      user_id: userId,
+      project_id: projectId,
+      name,
+      sort_order: sortOrder,
+    })
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
+}
+
+export async function deleteProjectStep(stepId) {
+  const { error } = await supabase.from('project_steps').delete().eq('id', stepId)
+  if (error) throw error
+}
+
+// 勾子任务：只有从「未完成」改成完成才给元气，重复点不加
+export async function completeProjectStep(userId, step) {
+  const { data: updated, error } = await supabase
+    .from('project_steps')
+    .update({ done: true })
+    .eq('id', step.id)
+    .eq('done', false)
+    .select('id')
+
+  if (error) throw error
+  if (!updated || updated.length === 0) return { energyGained: 0 }
+
+  await awardEnergy(userId, PROJECT_STEP_ENERGY, 'reward', step.name)
+  return { energyGained: PROJECT_STEP_ENERGY }
+}
+
+// 结算手账：写成果说明（可选成果图），项目才真正完成，然后按 box_type 开盒
+export async function settleProject(userId, project, { note, image }) {
+  const { data: updated, error } = await supabase
+    .from('projects')
+    .update({
+      status: 'done',
+      proof_note: note,
+      proof_image: image || null,
+      completed_at: new Date().toISOString(),
+    })
+    .eq('id', project.id)
+    .eq('status', 'active')
+    .select('id')
+
+  if (error) throw error
+  if (!updated || updated.length === 0) throw new Error('这个项目已经完成过了')
+
+  const result = await openGacha(userId, 'project', {
+    forceRare: project.box_type !== 'card',
+  })
+
+  return result
 }
