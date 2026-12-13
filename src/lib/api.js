@@ -639,7 +639,7 @@ export async function listProjectSteps() {
   return data ?? []
 }
 
-export async function addProjectStep(userId, projectId, name, sortOrder = 0) {
+export async function addProjectStep(userId, projectId, name, sortOrder = 0, depth = 0) {
   const { data, error } = await supabase
     .from('project_steps')
     .insert({
@@ -647,12 +647,34 @@ export async function addProjectStep(userId, projectId, name, sortOrder = 0) {
       project_id: projectId,
       name,
       sort_order: sortOrder,
+      depth,
     })
     .select()
     .single()
 
   if (error) throw error
   return data
+}
+
+// 新建项目时一次性写入前置拆解的三层 WBS
+export async function addProjectSteps(userId, projectId, steps) {
+  if (!steps || steps.length === 0) return []
+
+  const { data, error } = await supabase
+    .from('project_steps')
+    .insert(
+      steps.map((step, index) => ({
+        user_id: userId,
+        project_id: projectId,
+        name: step.name,
+        depth: step.depth || 0,
+        sort_order: index,
+      })),
+    )
+    .select()
+
+  if (error) throw error
+  return data ?? []
 }
 
 export async function deleteProjectStep(stepId) {

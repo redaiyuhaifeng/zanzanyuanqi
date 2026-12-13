@@ -1,29 +1,83 @@
 import { useEffect, useState } from 'react'
 import { BOX_TYPES, PROJECT_DURATIONS, boxTypeOfDays, durationOf } from '../lib/constants'
 import { addDaysKey, daysUntil } from '../lib/dates'
+import { suggestWbs } from '../lib/wbs'
+
+// 很淡的纸张底纹：两团暖色晕染 + 发丝级的横线
+const PAPER = {
+  backgroundColor: '#fffdf7',
+  backgroundImage:
+    'radial-gradient(circle at 12% 8%, rgba(214, 178, 138, 0.13), transparent 42%), radial-gradient(circle at 88% 92%, rgba(245, 158, 66, 0.1), transparent 46%), repeating-linear-gradient(0deg, rgba(122, 106, 96, 0.028) 0 1px, transparent 1px 30px)',
+}
+
+const LINE_INPUT =
+  'w-full border-0 border-b border-line bg-transparent px-1 pb-2 pt-1 text-lg text-ink outline-none transition placeholder:text-ink-soft/60 focus:border-sun'
+
+let seed = 0
+const nextKey = () => {
+  seed += 1
+  return `step-${Date.now()}-${seed}`
+}
+
+const DEPTH_MARK = { 0: '▸', 1: '·', 2: '✓' }
 
 export default function ProjectModal({ open, busy, activeCount, limit, onClose, onSubmit }) {
   const [name, setName] = useState('')
   const [duration, setDuration] = useState('week')
   const [due, setDue] = useState(addDaysKey(7))
+  const [desc, setDesc] = useState('')
+  const [steps, setSteps] = useState([])
+  const [suggestion, setSuggestion] = useState([])
+  const [stepInput, setStepInput] = useState('')
 
   useEffect(() => {
     if (!open) return
     setName('')
     setDuration('week')
     setDue(addDaysKey(7))
+    setDesc('')
+    setSteps([])
+    setSuggestion([])
+    setStepInput('')
   }, [open])
 
   if (!open) return null
 
   const days = daysUntil(due)
-  const box = BOX_TYPES[boxTypeOfDays(days ?? 0)]
+  const boxKey = boxTypeOfDays(days ?? 0)
+  const box = BOX_TYPES[boxKey]
+  const durationMeta = durationOf(duration)
   const full = activeCount >= limit
+  const missing = !name.trim()
+    ? '先给项目起个名字'
+    : !due
+      ? '选一个截止日期'
+      : steps.length === 0
+        ? '至少拆出一步，项目才有起点'
+        : ''
+  const canSubmit = !missing && !busy && !full
+
+  function addStep(name, depth) {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    setSteps((prev) => [...prev, { key: nextKey(), name: trimmed, depth }])
+  }
+
+  function handleManualAdd() {
+    addStep(stepInput, 1)
+    setStepInput('')
+  }
 
   function handleSubmit(event) {
     event.preventDefault()
-    if (!name.trim() || !due || busy || full) return
-    onSubmit({ name: name.trim(), duration, dueDate: due, boxType: boxTypeOfDays(days ?? 0) })
+    if (!canSubmit) return
+    onSubmit({
+      name: name.trim(),
+      duration,
+      dueDate: due,
+      boxType: boxTypeOfDays(days ?? 0),
+      steps: steps.map((step) => ({ name: step.name, depth: step.depth })),
+    })
   }
 
   return (
@@ -32,34 +86,49 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
       aria-modal="true"
       aria-label="新建项目"
       onClick={onClose}
-      className="fixed inset-0 z-[60] overflow-y-auto bg-ink/25 px-4 py-8 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] overflow-y-auto bg-ink/25 px-4 py-6 backdrop-blur-[2px] sm:py-10"
     >
       <form
         onSubmit={handleSubmit}
         onClick={(event) => event.stopPropagation()}
-        className="animate-pop mx-auto w-full max-w-lg rounded-[24px] bg-[#fffdf7] p-6 shadow-[0_30px_60px_-30px_rgba(88,70,58,0.5)] ring-1 ring-white/70"
+        style={PAPER}
+        className="animate-pop mx-auto w-full max-w-2xl rounded-[26px] p-6 shadow-[0_30px_60px_-30px_rgba(88,70,58,0.5)] ring-1 ring-white/70 sm:p-8"
       >
-        <p className="text-sm tracking-[0.2em] text-ink-soft">项目</p>
-        <h2 className="mt-1 text-2xl font-semibold tracking-tight">新建项目</h2>
-        <p className="mt-1.5 text-sm text-ink-soft">
-          正在进行的项目 {activeCount}/{limit} 个。
-        </p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-sm tracking-[0.24em] text-ink-soft">PROJECT · 项目契约</p>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
+              立一份新的目标契约
+            </h2>
+            <p className="mt-1.5 text-sm text-ink-soft">
+              正在进行的项目 {activeCount}/{limit} 个 · 先拆开，再动手
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭"
+            className="shrink-0 rounded-full px-3 py-1.5 text-lg text-ink-soft transition hover:bg-cream hover:text-ink"
+          >
+            ×
+          </button>
+        </div>
 
-        <label className="mt-5 block">
-          <span className="text-sm text-ink-soft">项目名称（必填）</span>
+        <label className="mt-6 block">
+          <span className="text-sm tracking-wider text-ink-soft">目标名称</span>
           <input
             autoFocus
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={60}
             placeholder="比如：做完毕业设计初稿"
-            className="mt-1.5 w-full rounded-xl border border-line bg-white px-4 py-3 text-base outline-none transition focus:border-sun"
+            className={LINE_INPUT}
           />
         </label>
 
-        <div className="mt-5">
-          <span className="text-sm text-ink-soft">时长分类（必选）</span>
-          <div className="mt-1.5 grid grid-cols-3 gap-2">
+        <div className="mt-6">
+          <span className="text-sm tracking-wider text-ink-soft">时长分类</span>
+          <div className="mt-3 grid grid-cols-3 gap-2">
             {PROJECT_DURATIONS.map((item) => {
               const active = duration === item.key
               return (
@@ -71,13 +140,19 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                     setDue(addDaysKey(durationOf(item.key).days))
                   }}
                   aria-pressed={active}
-                  className={`rounded-xl px-2 py-3 text-center text-base transition ${
+                  className={`relative rounded-t-[14px] rounded-b-[6px] px-2 pb-3 pt-4 text-center transition ${
                     active
-                      ? 'bg-sun text-white shadow-[0_10px_18px_-14px_rgba(245,158,66,0.9)]'
-                      : 'border border-line bg-white/70 text-ink-soft hover:text-ink'
+                      ? 'bg-sun text-white shadow-[0_14px_22px_-16px_rgba(245,158,66,0.95)]'
+                      : 'bg-white/55 text-ink-soft ring-1 ring-line hover:text-ink'
                   }`}
                 >
-                  {item.label}
+                  {active && (
+                    <span
+                      aria-hidden
+                      className="absolute -top-2.5 left-1/2 h-5 w-12 -translate-x-1/2 -rotate-2 rounded-[2px] bg-[#ffe3b8]/85 shadow-[0_2px_6px_-3px_rgba(122,106,96,0.6)]"
+                    />
+                  )}
+                  <span className="block text-base font-medium">{item.label}</span>
                   <span
                     className={`mt-0.5 block text-xs ${active ? 'text-white/85' : 'text-ink-soft'}`}
                   >
@@ -89,26 +164,194 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
           </div>
         </div>
 
-        <label className="mt-5 block">
-          <span className="text-sm text-ink-soft">截止日期（必填）</span>
-          <input
-            type="date"
-            value={due}
-            onChange={(event) => setDue(event.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-line bg-white px-4 py-3 text-base outline-none transition focus:border-sun"
-          />
+        <label className="mt-6 block">
+          <span className="text-sm tracking-wider text-ink-soft">截止日期</span>
+          <div className="flex items-end gap-3">
+            <input
+              type="date"
+              value={due}
+              onChange={(event) => setDue(event.target.value)}
+              className={`${LINE_INPUT} flex-1`}
+            />
+            <span className="shrink-0 pb-2 text-sm text-ink-soft">
+              还有 <span className="tabular-nums text-ink">{days ?? 0}</span> 天
+            </span>
+          </div>
         </label>
 
-        <p className="mt-2 text-sm text-ink-soft">
-          按今天算还有 <span className="tabular-nums text-ink">{days ?? 0}</span> 天，完成后掉落{' '}
-          <span className="font-medium text-ink">
-            {box.icon} {box.label}
+        {/* 奖励掉落预告 */}
+        <div
+          key={boxKey}
+          className="animate-pop relative mt-6 overflow-hidden rounded-[22px] bg-gradient-to-br from-[#fff7e9] via-[#fff0d6] to-[#ffe3bd] p-4 ring-1 ring-sun/30"
+        >
+          <span
+            aria-hidden
+            className="absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/55 blur-2xl"
+          />
+          <span aria-hidden className="animate-float absolute right-5 top-3 text-sm">
+            ✨
           </span>
-          （≤7 天盲卡 · ≤60 天盲袋 · 更长盲盒）。
-        </p>
+          <span
+            aria-hidden
+            className="animate-float absolute right-14 bottom-4 text-xs"
+            style={{ animationDelay: '1.4s' }}
+          >
+            ✦
+          </span>
 
-        <p className="mt-5 rounded-[16px] bg-[#fbf3e6] px-4 py-3.5 text-sm leading-relaxed text-[#7a6450]">
-          小元想看到真实的努力，完成项目时记得带上你的成果证明来见我哦！
+          <div className="relative flex items-center gap-4">
+            <div className="animate-glow grid h-20 w-20 shrink-0 place-items-center rounded-[20px] bg-white/85 text-[46px] shadow-[inset_0_-6px_14px_rgba(245,158,66,0.15)]">
+              {box.icon}
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm text-ink-soft">完成并提交成果，带走它！</p>
+              <p className="mt-0.5 text-2xl font-semibold tracking-tight text-ink">{box.label}</p>
+              <p className="mt-1 text-sm text-ink-soft">
+                {durationMeta.label} · 按今天算 {days ?? 0} 天 · ≤7 天盲卡 / ≤60 天盲袋 / 更长盲盒
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* 第一步：WBS 前置拆解 */}
+        <div className="mt-7">
+          <p className="text-sm tracking-[0.24em] text-ink-soft">第一步</p>
+          <h3 className="mt-0.5 text-xl font-semibold">把项目拆开（WBS）</h3>
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            用一句话说说最后要交出什么，小元帮你拆成三层：阶段 → 动作 → 验收。
+          </p>
+
+          <textarea
+            value={desc}
+            onChange={(event) => setDesc(event.target.value)}
+            rows={2}
+            maxLength={200}
+            placeholder="比如：月底前写完一篇能投稿的课程论文"
+            className="mt-2 w-full resize-none border-0 border-b border-line bg-transparent px-1 pb-2 pt-1 text-base leading-relaxed outline-none transition placeholder:text-ink-soft/60 focus:border-sun"
+          />
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSuggestion(suggestWbs(name.trim() || '这个项目', desc))}
+              className="rounded-full bg-sun px-4 py-2 text-sm font-medium text-white transition hover:brightness-[1.03]"
+            >
+              ✨ 小元帮我拆
+            </button>
+            <span className="text-sm text-ink-soft">本地拆解，不联网、不花钱</span>
+          </div>
+
+          {suggestion.length > 0 && (
+            <div className="animate-fade mt-3 rounded-[16px] bg-white/70 p-3 ring-1 ring-line">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-ink-soft">
+                  拆好了，共 {suggestion.length} 步（阶段 {suggestion.filter((s) => s.depth === 0).length}{' '}
+                  · 动作 {suggestion.filter((s) => s.depth === 1).length} · 验收{' '}
+                  {suggestion.filter((s) => s.depth === 2).length}）
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSteps(suggestion.map((item) => ({ key: nextKey(), ...item })))
+                  }
+                  className="rounded-full bg-ink px-4 py-1.5 text-sm text-white transition hover:opacity-90"
+                >
+                  一键填入
+                </button>
+              </div>
+
+              <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto pr-1">
+                {suggestion.map((item, index) => (
+                  <li
+                    key={`${item.name}-${index}`}
+                    className={`flex items-start gap-2 text-sm leading-snug ${
+                      item.depth === 0
+                        ? 'mt-1.5 font-medium text-ink'
+                        : item.depth === 2
+                          ? 'text-ink-soft'
+                          : 'text-ink'
+                    }`}
+                    style={{ paddingLeft: item.depth * 16 }}
+                  >
+                    <span aria-hidden className="mt-0.5 shrink-0 text-xs text-ink-soft">
+                      {DEPTH_MARK[item.depth]}
+                    </span>
+                    <span className="min-w-0 flex-1">{item.name}</span>
+                  </li>
+                ))}
+              </ul>
+              {steps.length > 0 && (
+                <p className="mt-2 text-xs text-ink-soft">填入会替换下面已有的清单</p>
+              )}
+            </div>
+          )}
+
+          <div className="mt-4">
+            <p className="text-sm tracking-wider text-ink-soft">你的清单</p>
+
+            {steps.length > 0 ? (
+              <ul className="mt-1.5 space-y-1">
+                {steps.map((step) => (
+                  <li
+                    key={step.key}
+                    className="flex items-start gap-2 rounded-lg px-1 py-1.5"
+                    style={{ marginLeft: step.depth * 16 }}
+                  >
+                    <span aria-hidden className="mt-0.5 shrink-0 text-xs text-ink-soft">
+                      {DEPTH_MARK[step.depth]}
+                    </span>
+                    <span
+                      className={`min-w-0 flex-1 text-sm leading-snug ${
+                        step.depth === 0 ? 'font-medium text-ink' : 'text-ink'
+                      }`}
+                    >
+                      {step.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSteps((prev) => prev.filter((item) => item.key !== step.key))}
+                      aria-label="删掉这一步"
+                      className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
+                    >
+                      ✕
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1.5 rounded-xl bg-[#fbf3e6] px-3.5 py-2.5 text-sm leading-relaxed text-[#7a6450]">
+                还没拆。点「小元帮我拆」挑一套步骤，或者自己加一步。
+              </p>
+            )}
+
+            <div className="mt-2 flex items-end gap-2">
+              <input
+                value={stepInput}
+                onChange={(event) => setStepInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    handleManualAdd()
+                  }
+                }}
+                maxLength={60}
+                placeholder="自己加一步，回车就加上"
+                className={`${LINE_INPUT} flex-1 text-base`}
+              />
+              <button
+                type="button"
+                onClick={handleManualAdd}
+                disabled={!stepInput.trim()}
+                className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition hover:border-sun/60 disabled:opacity-45"
+              >
+                添加
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p className="mt-5 rounded-[16px] bg-[#fbf3e6]/90 px-4 py-3 text-sm leading-relaxed text-[#7a6450]">
+          📎 小元想看到真实的努力，完成项目时记得带上你的成果证明来见我哦！
         </p>
 
         {full && (
@@ -117,21 +360,24 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
           </p>
         )}
 
-        <div className="mt-6 flex gap-2">
+        <div className="mt-6 flex flex-col gap-2 border-t border-dashed border-line pt-4 sm:flex-row sm:items-center">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-xl border border-line py-3 text-base text-ink-soft transition hover:bg-cream"
+            className="rounded-xl border border-line px-6 py-3 text-base text-ink-soft transition hover:bg-cream sm:w-32"
           >
-            算了
+            取消
           </button>
-          <button
-            type="submit"
-            disabled={!name.trim() || !due || busy || full}
-            className="flex-1 rounded-xl bg-sun py-3 text-base font-medium text-white transition hover:brightness-[1.03] disabled:opacity-45"
-          >
-            {busy ? '创建中…' : '建好它'}
-          </button>
+          <div className="flex flex-1 flex-col gap-1.5">
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="w-full rounded-xl bg-sun py-3.5 text-base font-semibold text-white shadow-[0_14px_24px_-18px_rgba(245,158,66,0.95)] transition hover:brightness-[1.03] disabled:opacity-45"
+            >
+              {busy ? '正在立契约…' : '立下目标契约'}
+            </button>
+            {missing && <p className="text-center text-xs text-ink-soft">{missing}</p>}
+          </div>
         </div>
       </form>
     </div>

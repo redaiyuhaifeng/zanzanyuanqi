@@ -364,3 +364,6 @@ alter table public.gacha_records drop constraint if exists gacha_records_source_
 alter table public.gacha_records
   add constraint gacha_records_source_check
   check (source in ('heavy', 'energy', 'ticket', 'project'));
+
+-- 项目子任务支持三层 WBS：0 阶段 / 1 动作 / 2 验收点
+alter table public.project_steps add column if not exists depth smallint not null default 0;

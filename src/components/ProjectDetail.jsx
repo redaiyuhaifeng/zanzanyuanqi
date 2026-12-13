@@ -107,7 +107,10 @@ export default function ProjectDetail({
               {steps.map((step) => (
                 <li
                   key={step.id}
-                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-base text-ink-soft"
+                  style={{ marginLeft: (step.depth || 0) * 16 }}
+                  className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-ink-soft ${
+                    (step.depth || 0) === 0 ? 'mt-1 text-base font-medium' : 'text-sm'
+                  }`}
                 >
                   <span className="grid h-5 w-5 shrink-0 place-items-center rounded-[5px] bg-mint text-xs text-white">
                     ✓
@@ -125,7 +128,13 @@ export default function ProjectDetail({
               {total > 0 ? (
                 <ul className="mt-2 space-y-1">
                   {steps.map((step) => (
-                    <li key={step.id} className="flex items-center gap-2">
+                    <li
+                      key={step.id}
+                      style={{ marginLeft: (step.depth || 0) * 16 }}
+                      className={`flex items-center gap-2 ${
+                        (step.depth || 0) === 0 ? 'mt-2' : ''
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -146,9 +155,13 @@ export default function ProjectDetail({
                           ✓
                         </span>
                         <span
-                          className={`min-w-0 flex-1 text-base leading-snug ${
-                            step.done ? 'text-ink-soft line-through' : 'text-ink'
-                          }`}
+                          className={`min-w-0 flex-1 leading-snug ${
+                            (step.depth || 0) === 0
+                              ? 'text-base font-semibold'
+                              : (step.depth || 0) === 2
+                                ? 'text-sm'
+                                : 'text-base'
+                          } ${step.done ? 'text-ink-soft line-through' : 'text-ink'}`}
                         >
                           {step.name}
                         </span>

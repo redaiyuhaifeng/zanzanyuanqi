@@ -12,6 +12,7 @@ import Toast from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
 import {
   addProjectStep,
+  addProjectSteps,
   completeProjectStep,
   completeRoutine,
   createProject,
@@ -215,10 +216,13 @@ export default function Goals() {
     setBusyId('project-new')
     try {
       const created = await createProject(user.id, payload)
+      if (payload.steps?.length) {
+        await addProjectSteps(user.id, created.id, payload.steps)
+      }
       setProjectEditor(false)
       await refresh()
       setDetail(created)
-      setFlash('项目建好了，先拆几步出来')
+      setFlash('契约立好了，从第一步开始吧')
     } catch (err) {
       setFlash(err.message)
     } finally {
@@ -240,7 +244,7 @@ export default function Goals() {
     if (!user || !project) return
     setBusyId(project.id)
     try {
-      await addProjectStep(user.id, project.id, name, stepsOf(project.id).length)
+      await addProjectStep(user.id, project.id, name, stepsOf(project.id).length, 1)
       await refresh()
     } catch (err) {
       setFlash(err.message)

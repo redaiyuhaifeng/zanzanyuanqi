@@ -78,6 +78,7 @@
 | 42 | 待办模块第 5 步（布局重构）：废除三列看板与右侧概览栏，改为「左 150px 极简筛选（全部 / 今天 / 重事件 / 已完成 + 计数，附跳打卡日历）+ 右单列任务流」；右上角一行小字概览「今日任务 N · 重事件 N · 今日完成 N」；卡片改为行式（左侧大圆勾、轻重徽章、紧急虚线标签、🎁、📅 日期、子任务进度条），点行或点进度条行内展开（子任务勾选 / 备注 / 关联人 / 交付物 / 日期 / 编辑 / 删除），不再跳详情弹窗；已完成整块折叠收纳；新增组件 `TaskRow.jsx`，`Goals.jsx` 重写 | ✅ 2026-12-13 已上线 |
 | 43 | 页面背景统一：`打卡.jpg` 复制成 `待办 / 盲盒 / 图鉴 / 小屋 / 我的 .jpg` 五张；待办、盲盒、图鉴、小屋、我的五页改用打卡背景 + 米色薄纱（背景层在 `animate-rise` 外，`right: var(--lock-gutter)`）；今日页保持原封面不动，每个页面独立文件方便以后单页换图 | ✅ 2026-12-13 已上线 |
 | 44 | 待办页彻底重构为「日常 + 项目」两套体系：页内左侧竖向三模块（今日待办 / 日常事务 / 我的项目，带计数，下方保留打卡日历入口），右侧内容区；日常为紧凑单列、左侧大圆勾一键完成、新建/编辑改为居中弹窗（含「设为习惯日常」开关）、上限 10 个、每天前 5 个 +1 元气；项目为长条票根卡片（时长标签 / 截止日期 / 剩余天数 / 子任务进度 / 掉落类型）、上限 5 个、WBS 在详情弹窗内逐条添加勾选（每勾一个 +1 元气）、全部勾完自动弹「结算手账」（成果说明必填 + 可选成果图，前端压缩后存库），提交后才完成并按 `box_type` 开盒；新增 `routines` / `routine_logs` / `projects` / `project_steps` 四张表与 `image.js` / `dates.js`，整体字号放大到 14～30px | ✅ 2026-12-13 已上线（建表 SQL 待所有者执行） |
+| 45 | 新建项目面板改造：奖励掉落预告卡（按天数档展示发光 🎴/🎁/📦 + 完成并提交成果，带走它！）、时长分类改成手账书签（选中项顶部加一条斜贴胶带）、名称/描述/日期改为下划线输入 + 微弱纸张纹理底、按钮改为「取消 / 立下目标契约」；新增 WBS 前置拆解：一句话描述 + 「小元帮我拆」生成三层（阶段 → 动作 → 验收）并可一键填入，清单可手删手加，至少留一步才能提交；`project_steps` 增加 `depth`，详情弹窗按层级缩进显示；新增 `src/lib/wbs.js` 本地拆解引擎（关键词模板，不联网） | ✅ 2026-12-13 已上线（`depth` 列待所有者执行一行 SQL） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -179,7 +180,7 @@ npm run preview
 | 低 | 删除 `.tmp/git-setup.exe` | 75MB 无用文件，未删 |
 | 低 | 小元单独动效 | 需要一张透明背景的人物 PNG 才能单独做呼吸/微动，当前只有整张背景图 |
 | ✅ | ~~待办接库 SQL~~ | 2026-12-13 所有者已在 Supabase 执行：tasks 加 7 列、goal_id 允许为空、task_steps 建表 + RLS 4 条；`supabase/schema.sql` 已同步，重建库时直接跑整份即可 |
-| 高 | **待办新表 SQL** | 所有者尚未执行。`supabase/schema.sql` 末尾已追加 `routines / routine_logs / projects / project_steps` 四张表、索引、RLS 4×4 条、授权，以及 `gacha_records.source` 增加 `project`；另外要按所有者决定清空旧 `tasks / task_steps`。未执行时待办页顶部会报「relation does not exist」 |
+| 高 | **待办新表 SQL** | 所有者尚未执行。`supabase/schema.sql` 末尾已追加 `routines / routine_logs / projects / project_steps` 四张表、索引、RLS 4×4 条、授权，`gacha_records.source` 增加 `project`，以及 `project_steps.depth`（WBS 层级）。另外要按所有者决定清空旧 `tasks / task_steps`。未执行时待办页顶部会报「relation does not exist」 |
 | 中 | 打卡日历与日常联动 | 现在 `/todo` 的日历标记仍读旧 `tasks.due_date`（已清空）；后续可改为「当天完成过日常 → 格子提示完成 N 件」，待所有者确认 |
 
 ---
@@ -220,6 +221,8 @@ npm run preview
 | 项目掉落 | 创建时按「截止日期 − 当天」天数定档并存进 `projects.box_type`：≤7 盲卡（普通概率）、≤60 盲袋（必出稀有及以上）、>60 盲盒（必出稀有及以上）；时长分类（周/月/长期）只做标签与默认截止日期（+7 / +30 / +90 天） |
 | 项目完成 | 必须先把全部子任务勾完，再弹「结算手账」：成果说明必填、成果图可选；提交后项目才转 `done` 并开盒。子任务勾完但未提交前，项目仍算进行中 |
 | 项目附件 | 成果图由前端压到最长边 1000px 的 JPEG（质量 0.72）后以 data URL 存 `projects.proof_image`，跟着账号走、跨设备可见，不建 Storage；列表查询不取该列，只有打开详情才读 |
+| WBS 前置 | 新建项目必须至少拆出一步才能提交；「小元帮我拆」目前是本地关键词模板（`src/lib/wbs.js`），三层写进 `project_steps.depth`（0 阶段 / 1 动作 / 2 验收），详情按层级缩进；接入大模型后此引擎留作离线兜底 |
+| 新建面板视觉 | 奖励掉落预告卡（发光图标 + 完成并提交成果，带走它！）、书签式时长标签（选中顶部贴一条斜胶带）、名称/描述/日期用下划线输入、卡片底微弱纸张纹理；底部按钮「取消 / 立下目标契约」 |
 | 日常数据 | 新表 `routines`（名称 + 习惯开关）与 `routine_logs`（`routine_id + day` 唯一，带 `energy_awarded`）；旧的 `tasks` / `task_steps` 数据已按所有者决定清空，代码不再读写旧看板数据 |
 
 ---
@@ -254,7 +257,7 @@ npm run preview
    ├─ components/ NavBar  MonthlyMeter  RoutineModal  RoutineRow  ProjectModal  ProjectCard  ProjectDetail  SettlementModal  ConfirmDialog  CardFace  GachaModal  Toast  CheckinCalendar  CheckinModal（TaskCard / TaskRow / TaskDrawer / TaskNote / TaskDetail 已不再被引用，留着未删）
    ├─ context/AuthContext.jsx
    ├─ data/cards.js
-   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  dates.js  image.js  board.js（board.js 仅旧待办遗留）
+   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  dates.js  image.js  wbs.js  board.js（board.js 仅旧待办遗留）
    └─ pages/ Login  Today（封面）  Todo（打卡 + 旧待办列表）  Goals（待办：今日待办 / 日常事务 / 我的项目）  Gacha  Collection  Hut  Stats
 ```
 
