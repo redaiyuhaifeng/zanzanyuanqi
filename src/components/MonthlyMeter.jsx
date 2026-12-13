@@ -1,4 +1,4 @@
-import { MONTH_CARD_MILESTONES } from '../lib/constants'
+import { CHECKIN_ENERGY, MONTH_CARD_MILESTONES } from '../lib/constants'
 
 // 月度打卡进度：满值是当月总天数，节点上标出天数，悬停看奖励。
 // 盲卡/盲袋只做视觉标识，实际发放留给后续迭代。
@@ -29,6 +29,7 @@ export default function MonthlyMeter({ month = new Date().getMonth() + 1, monthC
             {monthCount}
             <span className="ml-1 text-sm font-normal text-ink-soft">/ {monthDays} 天</span>
           </p>
+          <p className="mt-0.5 text-[11px] text-ink-soft">每天打卡 +{CHECKIN_ENERGY} 元气</p>
         </div>
       </div>
 
