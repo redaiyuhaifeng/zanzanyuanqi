@@ -91,7 +91,7 @@ create table if not exists public.day_checkins (
   type text not null check (type in ('study', 'relax', 'move', 'shop', 'custom')),
   label text check (label is null or char_length(label) between 1 and 8),
   note text check (note is null or char_length(note) <= 50),
-  energy_awarded integer not null default 2,
+  energy_awarded integer not null default 1,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (user_id, day)

@@ -1,6 +1,8 @@
 // 全局业务常量：改这里就能调整数值，不需要动业务代码
 export const ENERGY_THRESHOLD = 10 // 攒满 10 点元气兑换一次普通开盒
 export const PITY_EVERY = 10 // 每 10 次开盒至少 1 个稀有（第 5 步启用）
+export const CHECKIN_ENERGY = 1 // 每天打卡获得的元气
+export const MONTH_CARD_MILESTONES = [7, 14, 21, 28] // 当月打卡到这些天数各得一张随机盲卡
 
 // 稀有度权重，总和 100
 export const RARITY_WEIGHTS = {

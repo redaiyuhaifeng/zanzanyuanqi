@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import EnergyMeter from '../components/EnergyMeter'
+import MonthlyMeter from '../components/MonthlyMeter'
 import CheckinCalendar from '../components/CheckinCalendar'
 import CheckinModal from '../components/CheckinModal'
 import TaskCard from '../components/TaskCard'
@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext'
 import {
   completeTask,
   listDayCheckins,
+  listEnergyLedger,
   listGachaRecords,
   listGoals,
   listTasks,
@@ -18,6 +19,7 @@ import {
   saveDayCheckin,
 } from '../lib/api'
 import { getCard } from '../data/cards'
+import { CHECKIN_ENERGY } from '../lib/constants'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
 import { backgroundUrl } from '../lib/assets'
 
@@ -54,13 +56,15 @@ export default function Todo() {
   // 打卡数据来自数据库，跟着账号走
   const [checkins, setCheckins] = useState({})
   const [checkinsLoading, setCheckinsLoading] = useState(true)
+  // 累计获得的元气（从第一天到现在，不是本月），来自元气流水里所有正向记录
+  const [totalEarned, setTotalEarned] = useState(0)
   const [modalOpen, setModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const todayKey = toKey(new Date())
   // 左侧面板当前看的是哪一天，默认今天
   const [selectedKey, setSelectedKey] = useState(todayKey)
 
-  // 元气 +2 粒子的飞行参数与落地涟漪
+  // 元气粒子的飞行参数与落地涟漪
   const energyRef = useRef(null)
   const timersRef = useRef([])
   const [flight, setFlight] = useState(null)
@@ -100,6 +104,17 @@ export default function Todo() {
     } finally {
       setCheckinsLoading(false)
     }
+
+    try {
+      const ledger = await listEnergyLedger()
+      setTotalEarned(
+        ledger
+          .filter((row) => (row.delta ?? 0) > 0)
+          .reduce((sum, row) => sum + row.delta, 0),
+      )
+    } catch {
+      // 累计数字拿不到不影响打卡主流程，保持上一次的值即可
+    }
   }, [])
 
   useEffect(() => {
@@ -137,8 +152,8 @@ export default function Todo() {
     }
   }
 
-  // 从今天的格子飞出一个「+2」，落到顶部元气条上
-  function flyEnergy() {
+  // 从今天的格子飞出一个「+N」，落到顶部累计元气上
+  function flyEnergy(gain = CHECKIN_ENERGY) {
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     if (reduceMotion) return
 
@@ -157,6 +172,7 @@ export default function Todo() {
       y: startY,
       dx: to.left + 30 - startX,
       dy: to.top + 34 - startY,
+      gain,
     })
 
     timersRef.current.push(setTimeout(() => setEnergyPulse(true), 640))
@@ -181,7 +197,7 @@ export default function Todo() {
       setModalOpen(false)
       await refreshProfile()
 
-      if (created) flyEnergy()
+      if (created) flyEnergy(energyGained)
       setFlash(created ? `元气 +${energyGained}` : '今天的手账换了一页')
     } catch (err) {
       setFlash(err.message)
@@ -193,6 +209,8 @@ export default function Todo() {
   const monthPrefix = todayKey.slice(0, 7)
   const monthCount = Object.keys(checkins).filter((key) => key.startsWith(monthPrefix)).length
   const streak = streakDays(checkins)
+  const now = new Date()
+  const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
 
   const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
   const pending = tasks.filter((task) => !task.is_done)
@@ -237,7 +255,13 @@ export default function Todo() {
 
         <div className="animate-rise mt-5">
           <div ref={energyRef} className={`rounded-2xl ${energyPulse ? 'animate-land' : ''}`}>
-            <EnergyMeter energy={profile?.energy ?? 0} flat />
+            <MonthlyMeter
+              month={now.getMonth() + 1}
+              monthCount={monthCount}
+              monthDays={monthDays}
+              totalEarned={totalEarned}
+              balance={profile?.energy ?? 0}
+            />
           </div>
         </div>
 
@@ -277,7 +301,7 @@ export default function Todo() {
                     onClick={() => setModalOpen(true)}
                     className="w-full rounded-2xl bg-sun py-2.5 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition hover:brightness-[1.03]"
                   >
-                    {selectedInfo ? '修改今天的记录' : '今天打卡 +2'}
+                    {selectedInfo ? '修改今天的记录' : `今天打卡 +${CHECKIN_ENERGY}`}
                   </button>
 
                   {selectedInfo && (
@@ -404,7 +428,9 @@ export default function Todo() {
                     </span>
                     <div>
                       <p className="text-sm font-medium">{checkinName(selectedInfo)}</p>
-                      <p className="text-[11px] text-ink-soft">这天打卡 · 元气 +2</p>
+                      <p className="text-[11px] text-ink-soft">
+                        这天打卡 · 元气 +{CHECKIN_ENERGY}
+                      </p>
                     </div>
                   </div>
 
@@ -485,7 +511,7 @@ export default function Todo() {
             '--fly-y': `${flight.dy}px`,
           }}
         >
-          +2
+          +{flight.gain}
         </span>
       )}
 

@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { drawCard } from './gacha'
-import { ENERGY_THRESHOLD } from './constants'
+import { CHECKIN_ENERGY, ENERGY_THRESHOLD } from './constants'
 import { currentStreak, isoWeekKey, weekDoneCount } from './stats'
 
 export async function getProfile(userId) {
@@ -166,7 +166,7 @@ export async function listDayCheckins() {
   return data ?? []
 }
 
-// 一天只允许一条：已存在就覆盖（不再加元气），首次打卡才 +2 元气并记流水
+// 一天只允许一条：已存在就覆盖（不再加元气），首次打卡才 +1 元气并记流水
 export async function saveDayCheckin(userId, { day, type, label, note }) {
   const { data: existing, error: findError } = await supabase
     .from('day_checkins')
@@ -192,17 +192,22 @@ export async function saveDayCheckin(userId, { day, type, label, note }) {
 
   const { error: insertError } = await supabase
     .from('day_checkins')
-    .insert({ user_id: userId, day, ...payload, energy_awarded: 2 })
+    .insert({
+      user_id: userId,
+      day,
+      ...payload,
+      energy_awarded: CHECKIN_ENERGY,
+    })
 
   if (insertError) throw insertError
 
   // 和完成事件一样：先记元气流水，再更新元气总量
   const profile = await getProfile(userId)
-  const energy = (profile?.energy ?? 0) + 2
+  const energy = (profile?.energy ?? 0) + CHECKIN_ENERGY
 
   const { error: ledgerError } = await supabase.from('energy_ledger').insert({
     user_id: userId,
-    delta: 2,
+    delta: CHECKIN_ENERGY,
     reason: 'checkin',
     note: '每日打卡',
   })
