@@ -3,22 +3,17 @@ import { Link } from 'react-router-dom'
 import MonthlyMeter from '../components/MonthlyMeter'
 import CheckinCalendar from '../components/CheckinCalendar'
 import CheckinModal from '../components/CheckinModal'
-import TaskCard from '../components/TaskCard'
-import GachaModal from '../components/GachaModal'
 import Toast from '../components/Toast'
-import CardFace from '../components/CardFace'
 import { useAuth } from '../context/AuthContext'
 import {
-  completeTask,
   listDayCheckins,
   listEnergyLedger,
-  listGachaRecords,
-  listGoals,
+  listProjects,
+  listRoutineLogs,
+  listRoutines,
   listTasks,
-  openGacha,
   saveDayCheckin,
 } from '../lib/api'
-import { getCard } from '../data/cards'
 import { CHECKIN_ENERGY } from '../lib/constants'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
 import { backgroundUrl } from '../lib/assets'
@@ -37,21 +32,14 @@ const dayLabel = (key) =>
     weekday: 'long',
   })
 
-function startOfToday() {
-  const date = new Date()
-  date.setHours(0, 0, 0, 0)
-  return date
-}
-
 export default function Todo() {
-  const { user, profile, refreshProfile } = useAuth()
-  const [goals, setGoals] = useState([])
+  const { user, refreshProfile } = useAuth()
   const [tasks, setTasks] = useState([])
-  const [records, setRecords] = useState([])
+  const [routines, setRoutines] = useState([])
+  const [logs, setLogs] = useState([])
+  const [projects, setProjects] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [completingId, setCompletingId] = useState(null)
-  const [gacha, setGacha] = useState({ open: false, result: null })
   const [flash, setFlash] = useState('')
 
   // 打卡数据来自数据库，跟着账号走
@@ -79,14 +67,16 @@ export default function Todo() {
   )
 
   const refresh = useCallback(async () => {
-    const [nextGoals, nextTasks, nextRecords] = await Promise.all([
-      listGoals(),
+    const [nextTasks, nextRoutines, nextLogs, nextProjects] = await Promise.all([
       listTasks(),
-      listGachaRecords(4),
+      listRoutines(),
+      listRoutineLogs(),
+      listProjects(),
     ])
-    setGoals(nextGoals)
     setTasks(nextTasks)
-    setRecords(nextRecords)
+    setRoutines(nextRoutines)
+    setLogs(nextLogs)
+    setProjects(nextProjects)
 
     // 打卡单独兜底：表还没建时不该把整页拖垮，给一句能照做的提示
     try {
@@ -129,29 +119,6 @@ export default function Todo() {
     const timer = setTimeout(() => setFlash(''), 2200)
     return () => clearTimeout(timer)
   }, [flash])
-
-  async function handleComplete(task) {
-    if (!user || completingId) return
-    setCompletingId(task.id)
-    setError('')
-
-    try {
-      const { energyGained, needsGacha } = await completeTask(user.id, task)
-
-      if (needsGacha) {
-        const result = await openGacha(user.id, 'heavy')
-        setGacha({ open: true, result })
-      } else if (energyGained > 0) {
-        setFlash(`元气 +${energyGained}`)
-      }
-
-      await Promise.all([refresh(), refreshProfile()])
-    } catch (err) {
-      setFlash(err.message)
-    } finally {
-      setCompletingId(null)
-    }
-  }
 
   // 从今天的格子飞出一个「+N」，落到顶部累计元气上
   function flyEnergy(gain = CHECKIN_ENERGY) {
@@ -213,12 +180,15 @@ export default function Todo() {
   const now = new Date()
   const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
 
-  const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
-  const pending = tasks.filter((task) => !task.is_done)
-  const doneToday = tasks.filter(
-    (task) => task.is_done && task.done_at && new Date(task.done_at) >= startOfToday(),
+  // 与待办页「今日待办」同口径：今天还没勾的习惯日常 + 还没做过的一次性日常 + 进行中的项目
+  const logToday = (routineId) =>
+    logs.some((log) => log.routine_id === routineId && log.day === todayKey)
+  const everDone = (routineId) => logs.some((log) => log.routine_id === routineId)
+
+  const routinesTodo = routines.filter((routine) =>
+    routine.is_habit ? !logToday(routine.id) : !everDone(routine.id),
   )
-  const heavyPending = pending.filter((task) => task.type === 'heavy').length
+  const activeProjects = projects.filter((project) => project.status === 'active')
 
   // 待办页把任务指派到某天后，日历上给那一天标一个小圆点
   const taskDays = useMemo(() => {
@@ -256,10 +226,6 @@ export default function Todo() {
             <p className="text-sm text-ink-soft">{todayLabel}</p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight">打卡</h1>
           </div>
-          <p className="text-sm text-ink-soft">
-            待完成 <span className="tabular-nums text-ink">{pending.length}</span> 件 · 今日已完成{' '}
-            <span className="tabular-nums text-ink">{doneToday.length}</span> 件
-          </p>
         </header>
 
         <div className="animate-rise mt-5">
@@ -332,99 +298,47 @@ export default function Todo() {
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-medium">今日待办</h3>
                       <Link to="/goals" className="text-xs text-ink-soft hover:text-ink">
-                        去拆解 →
+                        去完成 →
                       </Link>
                     </div>
 
                     {loading ? (
                       <p className="mt-3 text-xs text-ink-soft">正在读取…</p>
-                    ) : pending.length === 0 && doneToday.length === 0 ? (
+                    ) : routinesTodo.length === 0 && activeProjects.length === 0 ? (
                       <div className="mt-3 flex flex-col items-center gap-2 rounded-2xl bg-white/60 px-3 py-5 text-center">
                         <span className="grid h-9 w-9 place-items-center rounded-xl bg-cream text-base">
                           🌱
                         </span>
                         <p className="text-[11px] leading-relaxed text-ink-soft">
-                          还没有事件。先去「目标」里拆出第一个小事件吧。
+                          今天还没有待办。去「待办」里安排今天要做的事吧。
                         </p>
                       </div>
                     ) : (
                       <div className="mt-2.5 space-y-2">
-                        {pending.map((task) => (
-                          <TaskCard
-                            key={task.id}
-                            task={task}
-                            goalTitle={goalTitle(task.goal_id)}
-                            onComplete={() => handleComplete(task)}
-                            completing={completingId === task.id}
-                          />
+                        {routinesTodo.map((routine) => (
+                          <Link
+                            key={routine.id}
+                            to="/goals"
+                            className="flex items-center gap-2 rounded-2xl bg-white/70 px-3 py-2.5 text-xs text-ink transition hover:bg-white"
+                          >
+                            <span className="min-w-0 flex-1 truncate">{routine.name}</span>
+                            <span className="shrink-0 text-[11px] text-ink-soft">日常</span>
+                          </Link>
                         ))}
-
-                        {pending.length === 0 && (
-                          <p className="rounded-2xl bg-white/60 px-3 py-2.5 text-[11px] leading-relaxed text-ink-soft">
-                            今天的事件都完成了。做点别的也很好，明天再来。
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {doneToday.length > 0 && (
-                      <div className="mt-3">
-                        <p className="text-[11px] text-ink-soft">今天已完成 {doneToday.length} 件</p>
-                        <div className="mt-2 space-y-2">
-                          {doneToday.map((task) => (
-                            <TaskCard
-                              key={task.id}
-                              task={task}
-                              goalTitle={goalTitle(task.goal_id)}
-                            />
-                          ))}
-                        </div>
+                        {activeProjects.map((project) => (
+                          <Link
+                            key={project.id}
+                            to="/goals"
+                            className="flex items-center gap-2 rounded-2xl bg-white/70 px-3 py-2.5 text-xs text-ink transition hover:bg-white"
+                          >
+                            <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                            <span className="shrink-0 text-[11px] text-ink-soft">项目</span>
+                          </Link>
+                        ))}
                       </div>
                     )}
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-medium">最近获得</h3>
-                      <Link to="/collection" className="text-xs text-ink-soft hover:text-ink">
-                        图鉴 →
-                      </Link>
-                    </div>
-
-                    {records.length === 0 ? (
-                      <div className="mt-3 flex flex-col items-center gap-2 rounded-2xl bg-white/60 px-3 py-5 text-center">
-                        <span className="grid h-9 w-9 place-items-center rounded-xl bg-cream text-base">
-                          🎁
-                        </span>
-                        <p className="text-[11px] leading-relaxed text-ink-soft">
-                          完成重事件会立刻开出一个盲盒，卡片会出现在这里。
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="mt-2.5 grid grid-cols-2 gap-2">
-                        {records.map((record) => {
-                          const card = getCard(record.card_id)
-                          if (!card) return null
-                          return <CardFace key={record.id} card={card} />
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  <dl className="flex items-center justify-between rounded-2xl bg-white/60 px-3 py-2.5 text-[11px] text-ink-soft">
-                    <div className="text-center">
-                      <dt>待完成</dt>
-                      <dd className="mt-0.5 text-sm tabular-nums text-ink">{pending.length}</dd>
-                    </div>
-                    <div className="text-center">
-                      <dt>重事件</dt>
-                      <dd className="mt-0.5 text-sm tabular-nums text-ink">{heavyPending}</dd>
-                    </div>
-                    <div className="text-center">
-                      <dt>已完成</dt>
-                      <dd className="mt-0.5 text-sm tabular-nums text-ink">{doneToday.length}</dd>
-                    </div>
-                  </dl>
                 </>
               ) : selectedInfo ? (
                 <>
@@ -501,11 +415,6 @@ export default function Todo() {
         onConfirm={handleCheckin}
         busy={saving}
         dateLabel={todayLabel}
-      />
-      <GachaModal
-        open={gacha.open}
-        result={gacha.result}
-        onClose={() => setGacha({ open: false, result: null })}
       />
 
       {flight && (
