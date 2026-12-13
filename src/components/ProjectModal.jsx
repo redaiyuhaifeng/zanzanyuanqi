@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BOX_TYPES, PROJECT_DURATIONS, boxTypeOfDays, durationOf } from '../lib/constants'
 import { addDaysKey, daysUntil } from '../lib/dates'
 import { suggestProjectWbs } from '../lib/api'
-import { suggestWbs, hasChildlessTask } from '../lib/wbs'
+import { suggestWbs } from '../lib/wbs'
 
 // 很淡的纸张底纹：两团暖色晕染 + 发丝级的横线
 const PAPER = {
@@ -22,18 +22,6 @@ const nextKey = () => {
 
 const DEPTH_MARK = { 0: '▸', 1: '•', 2: '·' }
 
-// 删某一层时，把它下面的子节点一起删掉
-function removeWithChildren(list, key) {
-  const index = list.findIndex((item) => item.key === key)
-  if (index < 0) return list
-
-  const depth = list[index].depth
-  let end = index + 1
-  while (end < list.length && list[end].depth > depth) end += 1
-
-  return [...list.slice(0, index), ...list.slice(end)]
-}
-
 export default function ProjectModal({ open, busy, activeCount, limit, onClose, onSubmit }) {
   const [name, setName] = useState('')
   const [duration, setDuration] = useState('week')
@@ -41,7 +29,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
   const [prompt, setPrompt] = useState('')
   const [steps, setSteps] = useState([])
   const [suggestion, setSuggestion] = useState([])
-  const [stepInput, setStepInput] = useState('')
+  const [synced, setSynced] = useState(false)
   const [aiLoading, setAiLoading] = useState(false)
   const [sourceNote, setSourceNote] = useState('')
   const [notice, setNotice] = useState('')
@@ -56,7 +44,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
     setPrompt('')
     setSteps([])
     setSuggestion([])
-    setStepInput('')
+    setSynced(false)
     setAiLoading(false)
     setSourceNote('')
     setNotice('')
@@ -68,46 +56,19 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
   const boxKey = boxTypeOfDays(days ?? 0)
   const box = BOX_TYPES[boxKey]
   const durationMeta = durationOf(duration)
+  const maxDue = addDaysKey(durationMeta.days)
   const full = activeCount >= limit
-  const filledSteps = steps.filter((step) => step.name.trim())
   const missing = !name.trim()
     ? '先给项目起个名字'
     : !due
       ? '选一个截止日期'
-      : filledSteps.length === 0
-        ? '至少拆出一步，项目才有起点'
-        : hasChildlessTask(filledSteps)
-          ? '有任务还没有子任务，给它加一条'
-          : ''
+      : steps.length === 0
+        ? '先点「小元帮我拆」再立契约'
+        : ''
   const canSubmit = !missing && !busy && !full
 
-  function handleManualAdd() {
-    const trimmed = stepInput.trim()
-    if (!trimmed) return
-
-    // 默认挂在最后一个任务下面当子任务；一个任务都没有时，就先加一个任务
-    let lastTask = -1
-    steps.forEach((step, index) => {
-      if (step.depth === 1) lastTask = index
-    })
-
-    if (lastTask < 0) {
-      setSteps((prev) => [...prev, { key: nextKey(), name: trimmed, depth: 1 }])
-    } else {
-      let end = lastTask + 1
-      while (end < steps.length && steps[end].depth > 1) end += 1
-      setSteps((prev) => [
-        ...prev.slice(0, end),
-        { key: nextKey(), name: trimmed, depth: 2 },
-        ...prev.slice(end),
-      ])
-    }
-
-    setStepInput('')
-  }
-
-  function updateStep(key, value) {
-    setSteps((prev) => prev.map((item) => (item.key === key ? { ...item, name: value } : item)))
+  function handleDueChange(value) {
+    setDue(value && value > maxDue ? maxDue : value)
   }
 
   // 只调一次 AI：拿回 JSON 后先放进预览，同步时不再请求
@@ -144,12 +105,15 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
       }
 
       setSuggestion(result.steps.map((item) => ({ key: nextKey(), name: item.name, depth: item.depth })))
-      setSourceNote('AI 拆好了 · 点 ✕ 删掉不合适的，再一键同步')
+      setSteps([])
+      setSynced(false)
     } catch (err) {
       const fallback = suggestWbs(name.trim() || '这个项目', text)
       setSuggestion(
         fallback.map((item) => ({ key: nextKey(), name: item.name, depth: item.depth })),
       )
+      setSteps([])
+      setSynced(false)
       const reason = /fetch|Failed to send|network/i.test(err.message || '')
         ? '云函数还没部署或网络不通'
         : err.message
@@ -168,7 +132,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
       duration,
       dueDate: due,
       boxType: boxTypeOfDays(days ?? 0),
-      steps: filledSteps.map((step) => ({ name: step.name.trim(), depth: step.depth })),
+      steps: steps.map((step) => ({ name: step.name.trim(), depth: step.depth })),
     })
   }
 
@@ -262,7 +226,8 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
             <input
               type="date"
               value={due}
-              onChange={(event) => setDue(event.target.value)}
+              max={maxDue}
+              onChange={(event) => handleDueChange(event.target.value)}
               className={`${LINE_INPUT} flex-1`}
             />
             <span className="shrink-0 pb-2 text-sm text-ink-soft">
@@ -298,9 +263,6 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
             <div className="min-w-0">
               <p className="text-sm text-ink-soft">完成并提交成果，带走它！</p>
               <p className="mt-0.5 text-2xl font-semibold tracking-tight text-ink">{box.label}</p>
-              <p className="mt-1 text-sm text-ink-soft">
-                {durationMeta.label} · 按今天算 {days ?? 0} 天 · ≤7 天盲卡 / ≤60 天盲袋 / 更长盲盒
-              </p>
             </div>
           </div>
         </div>
@@ -327,9 +289,6 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
             >
               {aiLoading ? '小元正在拆…' : '✨ 小元帮我拆'}
             </button>
-            <span className="text-sm text-ink-soft">
-              只把这段描述发给 AI 用来拆解，每次约 0.0015 元
-            </span>
           </div>
 
           {sourceNote && <p className="mt-2 text-sm text-ink-soft">{sourceNote}</p>}
@@ -344,12 +303,16 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                 </p>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
                     setSteps(suggestion.map((item) => ({ key: nextKey(), ...item })))
-                  }
-                  className="rounded-full bg-ink px-4 py-1.5 text-sm text-white transition hover:opacity-90"
+                    setSynced(true)
+                  }}
+                  disabled={synced}
+                  className={`rounded-full px-4 py-1.5 text-sm transition ${
+                    synced ? 'bg-mint/15 text-mint' : 'bg-ink text-white hover:opacity-90'
+                  }`}
                 >
-                  一键同步
+                  {synced ? '已同步' : '一键同步'}
                 </button>
               </div>
 
@@ -370,90 +333,11 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                       {DEPTH_MARK[item.depth]}
                     </span>
                     <span className="min-w-0 flex-1">{item.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => setSuggestion((prev) => removeWithChildren(prev, item.key))}
-                      aria-label="删掉这一步"
-                      className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
-                    >
-                      ✕
-                    </button>
                   </li>
                 ))}
               </ul>
-              {steps.length > 0 && (
-                <p className="mt-2 text-xs text-ink-soft">同步会替换下面已有的清单</p>
-              )}
             </div>
           )}
-
-          <div className="mt-4">
-            <p className="text-sm tracking-wider text-ink-soft">
-              你的清单 <span className="normal-case tracking-normal">（点字就能改）</span>
-            </p>
-            <p className="mt-0.5 text-xs text-ink-soft">只有最里层的子任务能勾选，上层会自动打勾。</p>
-
-            {steps.length > 0 ? (
-              <ul className="mt-1.5 space-y-1">
-                {steps.map((step) => (
-                  <li
-                    key={step.key}
-                    className="flex items-start gap-2 rounded-lg px-1 py-1.5"
-                    style={{ marginLeft: step.depth * 16 }}
-                  >
-                    <span aria-hidden className="mt-0.5 shrink-0 text-xs text-ink-soft">
-                      {DEPTH_MARK[step.depth]}
-                    </span>
-                    <input
-                      value={step.name}
-                      onChange={(event) => updateStep(step.key, event.target.value)}
-                      maxLength={60}
-                      aria-label="修改这一步"
-                      className={`min-w-0 flex-1 border-0 bg-transparent p-0 text-sm leading-snug text-ink outline-none ${
-                        step.depth === 0 ? 'font-medium' : ''
-                      }`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setSteps((prev) => removeWithChildren(prev, step.key))}
-                      aria-label="删掉这一步"
-                      className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
-                    >
-                      ✕
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-1.5 rounded-xl bg-[#fbf3e6] px-3.5 py-2.5 text-sm leading-relaxed text-[#7a6450]">
-                还没拆。写好上面的描述点「小元帮我拆」，也可以自己加。
-              </p>
-            )}
-
-            <div className="mt-2 flex items-end gap-2">
-              <input
-                value={stepInput}
-                onChange={(event) => setStepInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    handleManualAdd()
-                  }
-                }}
-                maxLength={60}
-                placeholder="自己加一条子任务，回车就加上"
-                className={`${LINE_INPUT} flex-1 text-base`}
-              />
-              <button
-                type="button"
-                onClick={handleManualAdd}
-                disabled={!stepInput.trim()}
-                className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-sm text-ink transition hover:border-sun/60 disabled:opacity-45"
-              >
-                添加
-              </button>
-            </div>
-          </div>
         </div>
 
         <p className="mt-5 rounded-[16px] bg-[#fbf3e6]/90 px-4 py-3 text-sm leading-relaxed text-[#7a6450]">
