@@ -58,9 +58,9 @@ export const PROJECT_DURATIONS = [
 ]
 
 export const BOX_TYPES = {
-  card: { label: '盲卡', icon: '🎴' },
-  bag: { label: '盲袋', icon: '🎁' },
-  box: { label: '盲盒', icon: '📦' },
+  card: { label: '盲卡' },
+  bag: { label: '盲袋' },
+  box: { label: '盲盒' },
 }
 
 export function durationOf(key) {

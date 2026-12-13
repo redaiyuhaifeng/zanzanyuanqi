@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BOX_TYPES, durationOf } from '../lib/constants'
 import { dueLabel } from '../lib/board'
+import BoxIcon from './BoxIcon'
 
 function Toggle({ open }) {
   return (
@@ -143,8 +144,9 @@ export default function ProjectDetail({
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
               <span>{duration.label}</span>
               <span>📅 {dueLabel(project.due_date)}</span>
-              <span>
-                {box.icon} {box.label}
+              <span className="inline-flex items-center gap-1">
+                <BoxIcon type={project.box_type} size={16} />
+                {box.label}
               </span>
               {finished && <span className="text-mint">已结算</span>}
             </div>

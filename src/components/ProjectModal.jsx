@@ -3,6 +3,7 @@ import { BOX_TYPES, PROJECT_DURATIONS, boxTypeOfDays, durationOf } from '../lib/
 import { addDaysKey, daysUntil } from '../lib/dates'
 import { suggestProjectWbs } from '../lib/api'
 import { suggestWbs } from '../lib/wbs'
+import BoxIcon from './BoxIcon'
 
 // 很淡的纸张底纹：两团暖色晕染 + 发丝级的横线
 const PAPER = {
@@ -257,8 +258,8 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
           </span>
 
           <div className="relative flex items-center gap-4">
-            <div className="animate-glow grid h-20 w-20 shrink-0 place-items-center rounded-[20px] bg-white/85 text-[46px] shadow-[inset_0_-6px_14px_rgba(245,158,66,0.15)]">
-              {box.icon}
+            <div className="animate-glow grid h-20 w-20 shrink-0 place-items-center rounded-[20px] bg-white/85 shadow-[inset_0_-6px_14px_rgba(245,158,66,0.15)]">
+              <BoxIcon type={boxKey} size={64} />
             </div>
             <div className="min-w-0">
               <p className="text-sm text-ink-soft">完成并提交成果，带走它！</p>

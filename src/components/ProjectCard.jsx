@@ -1,6 +1,7 @@
 import { BOX_TYPES, durationOf } from '../lib/constants'
 import { dueLabel } from '../lib/board'
 import { daysUntil } from '../lib/dates'
+import BoxIcon from './BoxIcon'
 
 export default function ProjectCard({ project, steps, onOpen }) {
   const leaves = steps.filter((step) => (step.depth || 0) === 2)
@@ -38,8 +39,9 @@ export default function ProjectCard({ project, steps, onOpen }) {
             >
               {project.name}
             </h3>
-            <span className="shrink-0 rounded-full bg-berry/8 px-2 py-0.5 text-sm text-berry">
-              {box.icon} {box.label}
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-berry/8 px-2 py-0.5 text-sm text-berry">
+              <BoxIcon type={project.box_type} size={16} />
+              {box.label}
             </span>
           </div>
 
