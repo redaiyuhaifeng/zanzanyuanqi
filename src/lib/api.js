@@ -810,7 +810,25 @@ export async function suggestProjectWbs(prompt, name = '') {
     body: { prompt, name },
   })
 
-  if (error) throw error
+  if (error) {
+    // supabase-js 只会给一句「non-2xx」，这里把云函数返回的原因和状态码读出来
+    const response = error?.context
+    let detail = ''
+    if (response) {
+      try {
+        const payload = await response.clone().json()
+        detail = payload?.error || payload?.reason || ''
+      } catch {
+        try {
+          detail = (await response.clone().text()).slice(0, 120)
+        } catch {
+          detail = ''
+        }
+      }
+    }
+    const parts = [detail, response?.status ? `HTTP ${response.status}` : ''].filter(Boolean)
+    throw new Error(parts.join(' · ') || error.message || 'AI 请求失败')
+  }
   if (!data) throw new Error('AI 没给出结果')
   return data
 }

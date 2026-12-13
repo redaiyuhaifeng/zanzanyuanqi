@@ -74,24 +74,31 @@ function looksTemplated(parsed) {
 }
 
 async function askDeepSeek(apiKey, messages) {
-  const response = await fetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: 'deepseek-flash',
-      messages,
-      temperature: 0.6,
-      max_tokens: 1200,
-      response_format: { type: 'json_object' },
-    }),
-  })
+  let response
+  try {
+    response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'deepseek-flash',
+        messages,
+        temperature: 0.6,
+        max_tokens: 1200,
+        response_format: { type: 'json_object' },
+      }),
+    })
+  } catch (err) {
+    console.error('deepseek_fetch_failed', err?.message || err)
+    throw new Error(`连不上 DeepSeek（${err?.message || '网络错误'}）`)
+  }
 
   if (!response.ok) {
-    console.error('deepseek_error', response.status, await response.text())
-    throw new Error('AI 这次没答上来')
+    const body = await response.text()
+    console.error('deepseek_error', response.status, body.slice(0, 400))
+    throw new Error(`DeepSeek 返回 ${response.status}`)
   }
 
   const data = await response.json()
@@ -106,6 +113,7 @@ async function askDeepSeek(apiKey, messages) {
 }
 
 Deno.serve(async (req) => {
+  try {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') return json({ error: '只接受 POST' }, 405)
 
@@ -115,7 +123,7 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL'),
-    Deno.env.get('SUPABASE_ANON_KEY'),
+    Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY'),
     { global: { headers: { Authorization: authorization } } },
   )
 
@@ -168,7 +176,7 @@ Deno.serve(async (req) => {
     }
   } catch (err) {
     console.error('wbs_suggest_failed', err?.message || err)
-    return json({ error: 'AI 这次没答上来，先用本地拆解' }, 502)
+    return json({ error: `AI 这次没答上来（${err?.message || '未知原因'}），先用本地拆解` }, 502)
   }
 
   if (parsed?.ok === false) {
@@ -210,4 +218,8 @@ Deno.serve(async (req) => {
   }
 
   return json({ ok: true, steps })
+  } catch (err) {
+    console.error('function_crash', err?.message || err, err?.stack || '')
+    return json({ error: `云函数出错（${err?.message || '未知原因'}）` }, 500)
+  }
 })
