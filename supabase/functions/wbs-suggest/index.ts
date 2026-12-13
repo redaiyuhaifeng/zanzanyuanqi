@@ -73,43 +73,68 @@ function looksTemplated(parsed) {
   return hits.length >= 2
 }
 
+// 首选便宜的快模型；如果账号不认识它（400 model 相关），自动换一次备用模型
+const MODELS = ['deepseek-flash', 'deepseek-v4-pro']
+
+function upstreamMessage(status, body) {
+  if (status === 401) return 'DeepSeek 密钥无效（401）'
+  if (status === 402) return 'DeepSeek 余额不足（402）'
+  if (status === 429) return 'DeepSeek 请求太频繁（429）'
+  if (status === 400 && /model/i.test(body)) return 'DeepSeek 不认识这个模型（400）'
+  return `DeepSeek 返回 ${status}`
+}
+
 async function askDeepSeek(apiKey, messages) {
-  let response
-  try {
-    response = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'deepseek-flash',
-        messages,
-        temperature: 0.6,
-        max_tokens: 1200,
-        response_format: { type: 'json_object' },
-      }),
-    })
-  } catch (err) {
-    console.error('deepseek_fetch_failed', err?.message || err)
-    throw new Error(`连不上 DeepSeek（${err?.message || '网络错误'}）`)
+  let lastMessage = 'AI 这次没答上来'
+
+  for (let i = 0; i < MODELS.length; i += 1) {
+    const model = MODELS[i]
+    let response
+    try {
+      response = await fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: 0.6,
+          max_tokens: 1200,
+          response_format: { type: 'json_object' },
+        }),
+      })
+    } catch (err) {
+      console.error('deepseek_fetch_failed', err?.message || err)
+      throw new Error(`连不上 DeepSeek（${err?.message || '网络错误'}）`)
+    }
+
+    if (!response.ok) {
+      const body = await response.text()
+      console.error('deepseek_error', model, response.status, body.slice(0, 400))
+      const message = upstreamMessage(response.status, body)
+
+      // 只有「模型名不被认识」才值得换下一个模型，别的原因换了也没用
+      if (response.status === 400 && /model/i.test(body) && i < MODELS.length - 1) {
+        lastMessage = message
+        continue
+      }
+      throw new Error(message)
+    }
+
+    const data = await response.json()
+    const text = data?.choices?.[0]?.message?.content || ''
+
+    try {
+      return JSON.parse(text)
+    } catch {
+      console.error('deepseek_bad_json', text.slice(0, 300))
+      throw new Error('AI 返回的格式不对')
+    }
   }
 
-  if (!response.ok) {
-    const body = await response.text()
-    console.error('deepseek_error', response.status, body.slice(0, 400))
-    throw new Error(`DeepSeek 返回 ${response.status}`)
-  }
-
-  const data = await response.json()
-  const text = data?.choices?.[0]?.message?.content || ''
-
-  try {
-    return JSON.parse(text)
-  } catch {
-    console.error('deepseek_bad_json', text.slice(0, 300))
-    throw new Error('AI 返回的格式不对')
-  }
+  throw new Error(lastMessage)
 }
 
 Deno.serve(async (req) => {
