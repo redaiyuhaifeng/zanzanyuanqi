@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BOX_TYPES, PROJECT_DURATIONS, boxTypeOfDays, durationOf } from '../lib/constants'
 import { addDaysKey, daysUntil } from '../lib/dates'
+import { suggestProjectWbs } from '../lib/api'
 import { suggestWbs } from '../lib/wbs'
 
 // 很淡的纸张底纹：两团暖色晕染 + 发丝级的横线
@@ -29,6 +30,10 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
   const [steps, setSteps] = useState([])
   const [suggestion, setSuggestion] = useState([])
   const [stepInput, setStepInput] = useState('')
+  const [aiLoading, setAiLoading] = useState(false)
+  const [sourceNote, setSourceNote] = useState('')
+  // 防连点：同一时刻只允许一次 AI 请求，避免重复花钱
+  const aiGuard = useRef(false)
 
   useEffect(() => {
     if (!open) return
@@ -39,6 +44,8 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
     setSteps([])
     setSuggestion([])
     setStepInput('')
+    setAiLoading(false)
+    setSourceNote('')
   }, [open])
 
   if (!open) return null
@@ -48,11 +55,12 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
   const box = BOX_TYPES[boxKey]
   const durationMeta = durationOf(duration)
   const full = activeCount >= limit
+  const filledSteps = steps.filter((step) => step.name.trim())
   const missing = !name.trim()
     ? '先给项目起个名字'
     : !due
       ? '选一个截止日期'
-      : steps.length === 0
+      : filledSteps.length === 0
         ? '至少拆出一步，项目才有起点'
         : ''
   const canSubmit = !missing && !busy && !full
@@ -68,6 +76,43 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
     setStepInput('')
   }
 
+  function updateStep(key, value) {
+    setSteps((prev) => prev.map((item) => (item.key === key ? { ...item, name: value } : item)))
+  }
+
+  // 只调一次 AI：拿回 JSON 后先放进预览，同步时不再请求
+  async function handleSuggest() {
+    if (aiGuard.current) return
+    aiGuard.current = true
+    setAiLoading(true)
+    setSourceNote('')
+
+    const projectName = name.trim() || '这个项目'
+
+    try {
+      const result = await Promise.race([
+        suggestProjectWbs(projectName, desc),
+        new Promise((_, reject) => {
+          setTimeout(() => reject(new Error('AI 超时')), 15000)
+        }),
+      ])
+      setSuggestion(result.map((item) => ({ key: nextKey(), name: item.name, depth: item.depth })))
+      setSourceNote('AI 拆好了 · 点 ✕ 删掉不合适的，再一键同步')
+    } catch (err) {
+      const fallback = suggestWbs(projectName, desc)
+      setSuggestion(
+        fallback.map((item) => ({ key: nextKey(), name: item.name, depth: item.depth })),
+      )
+      const reason = /fetch|Failed to send|network/i.test(err.message || '')
+        ? '云函数还没部署或网络不通'
+        : err.message
+      setSourceNote(`AI 暂时没接上（${reason}），已用本地拆解兜底`)
+    } finally {
+      aiGuard.current = false
+      setAiLoading(false)
+    }
+  }
+
   function handleSubmit(event) {
     event.preventDefault()
     if (!canSubmit) return
@@ -76,7 +121,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
       duration,
       dueDate: due,
       boxType: boxTypeOfDays(days ?? 0),
-      steps: steps.map((step) => ({ name: step.name, depth: step.depth })),
+      steps: filledSteps.map((step) => ({ name: step.name.trim(), depth: step.depth })),
     })
   }
 
@@ -233,13 +278,18 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setSuggestion(suggestWbs(name.trim() || '这个项目', desc))}
-              className="rounded-full bg-sun px-4 py-2 text-sm font-medium text-white transition hover:brightness-[1.03]"
+              onClick={handleSuggest}
+              disabled={aiLoading}
+              className="rounded-full bg-sun px-4 py-2 text-sm font-medium text-white transition hover:brightness-[1.03] disabled:opacity-60"
             >
-              ✨ 小元帮我拆
+              {aiLoading ? '小元正在拆…' : '✨ 小元帮我拆'}
             </button>
-            <span className="text-sm text-ink-soft">本地拆解，不联网、不花钱</span>
+            <span className="text-sm text-ink-soft">
+              只把项目名称和这句话发给 AI，用来拆 WBS；每次约 0.001 元
+            </span>
           </div>
+
+          {sourceNote && <p className="mt-2 text-sm text-ink-soft">{sourceNote}</p>}
 
           {suggestion.length > 0 && (
             <div className="animate-fade mt-3 rounded-[16px] bg-white/70 p-3 ring-1 ring-line">
@@ -256,14 +306,14 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                   }
                   className="rounded-full bg-ink px-4 py-1.5 text-sm text-white transition hover:opacity-90"
                 >
-                  一键填入
+                  一键同步
                 </button>
               </div>
 
               <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto pr-1">
-                {suggestion.map((item, index) => (
+                {suggestion.map((item) => (
                   <li
-                    key={`${item.name}-${index}`}
+                    key={item.key}
                     className={`flex items-start gap-2 text-sm leading-snug ${
                       item.depth === 0
                         ? 'mt-1.5 font-medium text-ink'
@@ -277,17 +327,29 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                       {DEPTH_MARK[item.depth]}
                     </span>
                     <span className="min-w-0 flex-1">{item.name}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSuggestion((prev) => prev.filter((entry) => entry.key !== item.key))
+                      }
+                      aria-label="删掉这一步"
+                      className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
+                    >
+                      ✕
+                    </button>
                   </li>
                 ))}
               </ul>
               {steps.length > 0 && (
-                <p className="mt-2 text-xs text-ink-soft">填入会替换下面已有的清单</p>
+                <p className="mt-2 text-xs text-ink-soft">同步会替换下面已有的清单</p>
               )}
             </div>
           )}
 
           <div className="mt-4">
-            <p className="text-sm tracking-wider text-ink-soft">你的清单</p>
+            <p className="text-sm tracking-wider text-ink-soft">
+              你的清单 <span className="normal-case tracking-normal">（点字就能改）</span>
+            </p>
 
             {steps.length > 0 ? (
               <ul className="mt-1.5 space-y-1">
@@ -300,13 +362,15 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                     <span aria-hidden className="mt-0.5 shrink-0 text-xs text-ink-soft">
                       {DEPTH_MARK[step.depth]}
                     </span>
-                    <span
-                      className={`min-w-0 flex-1 text-sm leading-snug ${
-                        step.depth === 0 ? 'font-medium text-ink' : 'text-ink'
+                    <input
+                      value={step.name}
+                      onChange={(event) => updateStep(step.key, event.target.value)}
+                      maxLength={60}
+                      aria-label="修改这一步"
+                      className={`min-w-0 flex-1 border-0 bg-transparent p-0 text-sm leading-snug text-ink outline-none ${
+                        step.depth === 0 ? 'font-medium' : ''
                       }`}
-                    >
-                      {step.name}
-                    </span>
+                    />
                     <button
                       type="button"
                       onClick={() => setSteps((prev) => prev.filter((item) => item.key !== step.key))}
@@ -320,7 +384,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
               </ul>
             ) : (
               <p className="mt-1.5 rounded-xl bg-[#fbf3e6] px-3.5 py-2.5 text-sm leading-relaxed text-[#7a6450]">
-                还没拆。点「小元帮我拆」挑一套步骤，或者自己加一步。
+                还没拆。点「小元帮我拆」让 AI 拆三层，或者自己加一步。
               </p>
             )}
 

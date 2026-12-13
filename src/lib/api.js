@@ -721,3 +721,14 @@ export async function settleProject(userId, project, { note, image }) {
 
   return result
 }
+
+// AI 拆解：只发名称与一句话描述，云端只负责拆 WBS（失败时由页面回退到本地引擎）
+export async function suggestProjectWbs(name, description) {
+  const { data, error } = await supabase.functions.invoke('wbs-suggest', {
+    body: { name, description },
+  })
+
+  if (error) throw error
+  if (!data?.steps?.length) throw new Error(data?.error || 'AI 没给出结果')
+  return data.steps
+}

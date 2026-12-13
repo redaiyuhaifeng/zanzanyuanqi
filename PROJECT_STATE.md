@@ -78,7 +78,8 @@
 | 42 | 待办模块第 5 步（布局重构）：废除三列看板与右侧概览栏，改为「左 150px 极简筛选（全部 / 今天 / 重事件 / 已完成 + 计数，附跳打卡日历）+ 右单列任务流」；右上角一行小字概览「今日任务 N · 重事件 N · 今日完成 N」；卡片改为行式（左侧大圆勾、轻重徽章、紧急虚线标签、🎁、📅 日期、子任务进度条），点行或点进度条行内展开（子任务勾选 / 备注 / 关联人 / 交付物 / 日期 / 编辑 / 删除），不再跳详情弹窗；已完成整块折叠收纳；新增组件 `TaskRow.jsx`，`Goals.jsx` 重写 | ✅ 2026-12-13 已上线 |
 | 43 | 页面背景统一：`打卡.jpg` 复制成 `待办 / 盲盒 / 图鉴 / 小屋 / 我的 .jpg` 五张；待办、盲盒、图鉴、小屋、我的五页改用打卡背景 + 米色薄纱（背景层在 `animate-rise` 外，`right: var(--lock-gutter)`）；今日页保持原封面不动，每个页面独立文件方便以后单页换图 | ✅ 2026-12-13 已上线 |
 | 44 | 待办页彻底重构为「日常 + 项目」两套体系：页内左侧竖向三模块（今日待办 / 日常事务 / 我的项目，带计数，下方保留打卡日历入口），右侧内容区；日常为紧凑单列、左侧大圆勾一键完成、新建/编辑改为居中弹窗（含「设为习惯日常」开关）、上限 10 个、每天前 5 个 +1 元气；项目为长条票根卡片（时长标签 / 截止日期 / 剩余天数 / 子任务进度 / 掉落类型）、上限 5 个、WBS 在详情弹窗内逐条添加勾选（每勾一个 +1 元气）、全部勾完自动弹「结算手账」（成果说明必填 + 可选成果图，前端压缩后存库），提交后才完成并按 `box_type` 开盒；新增 `routines` / `routine_logs` / `projects` / `project_steps` 四张表与 `image.js` / `dates.js`，整体字号放大到 14～30px | ✅ 2026-12-13 已上线（建表 SQL 待所有者执行） |
-| 45 | 新建项目面板改造：奖励掉落预告卡（按天数档展示发光 🎴/🎁/📦 + 完成并提交成果，带走它！）、时长分类改成手账书签（选中项顶部加一条斜贴胶带）、名称/描述/日期改为下划线输入 + 微弱纸张纹理底、按钮改为「取消 / 立下目标契约」；新增 WBS 前置拆解：一句话描述 + 「小元帮我拆」生成三层（阶段 → 动作 → 验收）并可一键填入，清单可手删手加，至少留一步才能提交；`project_steps` 增加 `depth`，详情弹窗按层级缩进显示；新增 `src/lib/wbs.js` 本地拆解引擎（关键词模板，不联网） | ✅ 2026-12-13 已上线（`depth` 列待所有者执行一行 SQL） |
+| 45 | 新建项目面板改造：奖励掉落预告卡（按天数档展示发光 🎴/🎁/📦 + 完成并提交成果，带走它！）、时长分类改成手账书签（选中项顶部加一条斜贴胶带）、名称/描述/日期改为下划线输入 + 微弱纸张纹理底、按钮改为「取消 / 立下目标契约」；新增 WBS 前置拆解：一句话描述 + 「小元帮我拆」生成三层（阶段 → 动作 → 验收）并可一键同步，清单可手删手加，至少留一步才能提交；`project_steps` 增加 `depth`，详情弹窗按层级缩进显示；新增 `src/lib/wbs.js` 本地拆解引擎（关键词模板，不联网） | ✅ 2026-12-13 已上线（`depth` 列待所有者执行一行 SQL） |
+| 46 | AI 拆 WBS：新增 Supabase Edge Function `wbs-suggest`（只接受已登录用户、只做项目拆解、限定输入长度与 `max_tokens: 700`、`deepseek-chat` + JSON 输出）；前端「小元帮我拆」改为调云端，15 秒超时与失败自动回退本地引擎并注明原因；AI 结果先存 React 状态预览，可逐条 ✕ 删，点「一键同步」只做前端数据流转、不再次请求 AI；同步后的清单可直接改字、删、加 | ✅ 2026-12-13 已上线（云函数待所有者部署） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -180,7 +181,8 @@ npm run preview
 | 低 | 删除 `.tmp/git-setup.exe` | 75MB 无用文件，未删 |
 | 低 | 小元单独动效 | 需要一张透明背景的人物 PNG 才能单独做呼吸/微动，当前只有整张背景图 |
 | ✅ | ~~待办接库 SQL~~ | 2026-12-13 所有者已在 Supabase 执行：tasks 加 7 列、goal_id 允许为空、task_steps 建表 + RLS 4 条；`supabase/schema.sql` 已同步，重建库时直接跑整份即可 |
-| 高 | **待办新表 SQL** | 所有者尚未执行。`supabase/schema.sql` 末尾已追加 `routines / routine_logs / projects / project_steps` 四张表、索引、RLS 4×4 条、授权，`gacha_records.source` 增加 `project`，以及 `project_steps.depth`（WBS 层级）。另外要按所有者决定清空旧 `tasks / task_steps`。未执行时待办页顶部会报「relation does not exist」 |
+| ✅ | ~~待办新表 SQL~~ | 2026-12-13 所有者已执行：`routines / routine_logs / projects / project_steps` 四张表 + RLS + 授权 + `gacha_records.source` 增加 `project` + `project_steps.depth`，并按决定清空旧 `tasks / task_steps` |
+| 高 | **AI 云函数部署** | 所有者已有 DeepSeek 密钥。需在 Supabase Dashboard → Edge Functions 新建 `wbs-suggest`，粘贴 `supabase/functions/wbs-suggest/index.ts` 全文并 Deploy，再在 Secrets 添加 `DEEPSEEK_API_KEY`。未部署时「小元帮我拆」会自动回退本地模板，并在预览上方注明原因 |
 | 中 | 打卡日历与日常联动 | 现在 `/todo` 的日历标记仍读旧 `tasks.due_date`（已清空）；后续可改为「当天完成过日常 → 格子提示完成 N 件」，待所有者确认 |
 
 ---
@@ -223,6 +225,7 @@ npm run preview
 | 项目附件 | 成果图由前端压到最长边 1000px 的 JPEG（质量 0.72）后以 data URL 存 `projects.proof_image`，跟着账号走、跨设备可见，不建 Storage；列表查询不取该列，只有打开详情才读 |
 | WBS 前置 | 新建项目必须至少拆出一步才能提交；「小元帮我拆」目前是本地关键词模板（`src/lib/wbs.js`），三层写进 `project_steps.depth`（0 阶段 / 1 动作 / 2 验收），详情按层级缩进；接入大模型后此引擎留作离线兜底 |
 | 新建面板视觉 | 奖励掉落预告卡（发光图标 + 完成并提交成果，带走它！）、书签式时长标签（选中顶部贴一条斜胶带）、名称/描述/日期用下划线输入、卡片底微弱纸张纹理；底部按钮「取消 / 立下目标契约」 |
+| AI 拆解边界 | 只用于「新建项目时的 WBS 拆解」：一次 POST 拿 JSON，前端暂存预览，点「一键同步」不再请求；云函数校验登录 + 限长 + `max_tokens: 700`，单次约 0.001 元；密钥只存 Supabase Secrets（`DEEPSEEK_API_KEY`），不进前端；失败/超时 15 秒自动回退本地引擎 |
 | 日常数据 | 新表 `routines`（名称 + 习惯开关）与 `routine_logs`（`routine_id + day` 唯一，带 `energy_awarded`）；旧的 `tasks` / `task_steps` 数据已按所有者决定清空，代码不再读写旧看板数据 |
 
 ---
@@ -251,6 +254,7 @@ npm run preview
 ├─ public/美术/  卡面/ 背景（今日.jpg 封面；打卡/待办/盲盒/图鉴/小屋/我的.jpg 各页背景，目前均为打卡图副本）/ 图标/ 小屋/（图片用中文文件名，放进去自动生效）
 ├─ scripts/deploy-pages.mjs  一键发布（npm run deploy:pages）
 ├─ supabase/schema.sql   全库结构与 RLS（可重复执行；待办接库后需重跑一次，含 task_steps）
+├─ supabase/functions/wbs-suggest/index.ts   AI 拆 WBS 云函数（Dashboard 里粘贴部署）
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  App.jsx  index.css
