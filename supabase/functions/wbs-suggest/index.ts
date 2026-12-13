@@ -1,4 +1,4 @@
-// Supabase Edge Function：只做一件事 —— 读懂用户写的 prompt，拆成三层 WBS
+// Supabase Edge Function：只做一件事 —— 读懂用户写的项目名 + prompt，拆成三层 WBS
 // 部署名必须是 wbs-suggest；密钥放在 Secrets：DEEPSEEK_API_KEY
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
@@ -8,21 +8,45 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-const SYSTEM_PROMPT = `你是项目拆解助手。用户会给你一段描述，你要把这件事拆成三层：
+// 提示词不规定固定的三阶段弧线，只要求按这件事本身的节点来分。
+// 阶段名必须带领域信息，避免所有项目都长成「收集资料 → 出第一版 → 修改交付」。
+const SYSTEM_PROMPT = `你是项目拆解助手。用户会给你一个项目名和一段描述，你要把它拆成三层 WBS：
 第一层「阶段」，第二层「任务」，第三层「子任务」（最小可执行的一步）。
 
 只输出 JSON，不要解释、不要 markdown、不要代码块，格式必须是：
 {"ok":true,"phases":[{"title":"阶段名","tasks":[{"name":"任务名","subtasks":["子任务1","子任务2"]}]}]}
 
-硬性要求：
-1. 恰好 3 个阶段，按「想清楚 → 做出第一版 → 改好并交付」推进。
-2. 每个阶段 2~3 个任务；每个任务 1~3 个子任务。
-3. 任务名和子任务名都必须是动宾短语（动词开头），例如「梳理研究缺口」「列出访谈对象」，不能只写名词。
-4. 子任务是第三层，必须拆到最小的、能直接动手的一步，不能再往下分。
-5. 绝对不要把「验收」「交付物」「检查」「确认达标」这类话写成子任务，它们不是任务。
-6. 内容必须贴着用户描述，不要写空话套话；所有文字用中文，每条最多 30 个字。
+怎么分阶段：
+1. 先判断这件事真正要交付什么，再按「这件事本身的专有节点」分 2~4 个阶段。不同领域必须给出明显不同的阶段名，例如：
+   - 毕业设计：开题与文献、问卷与实验、数据分析、论文与答辩
+   - 六级考试：摸底与计划、分项训练、真题冲刺
+   以上只是示范，不要照抄，要按用户实际描述来拆。
+2. 严禁使用放之四海皆准的套话阶段名，如「收集资料」「查资料」「出第一版」「做第一版」「修改完善」「交付」「收尾」「准备阶段」「执行阶段」等；除非用户的描述本身就在做这类通用工作。
+3. 每个阶段 2~4 个任务，每个任务 2~4 个子任务。
+4. 任务名、子任务名都用动宾短语（动词开头），例如「查近三年文献 10 篇」「发 30 份问卷」「背 50 个高频词」。
+5. 子任务必须小到今天就能动手，不能是「完成论文」这种大话；不要把「验收」「检查」「确认达标」写成子任务。
+6. 每条最多 30 个字，全部中文，内容必须贴着项目名和描述，不要写空话套话。
 7. 如果用户的描述太空、看不懂、或者本身只是一个动作无法拆分，必须返回：
 {"ok":false,"reason":"用一句中文说明还需要补充什么，比如要交付什么、大概多长时间"}`
+
+const RETRY_NOTE = `这一版阶段名太模板化了，和具体领域无关。请重新拆一遍：阶段名必须体现这件事本身的专有节点，不要出现「收集资料 / 出第一版 / 修改 / 交付 / 收尾」这类通用说法。按同样的 JSON 格式重新输出完整结果。`
+
+// 出现两个及以上这类通用词，就认为滑回了模板，重试一次
+const GENERIC_WORDS = [
+  '收集资料',
+  '搜集资料',
+  '查资料',
+  '出第一版',
+  '做第一版',
+  '做出第一版',
+  '修改完善',
+  '修改交付',
+  '收尾',
+  '验收',
+  '准备阶段',
+  '执行阶段',
+  '完成阶段',
+]
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -34,6 +58,51 @@ function json(data, status = 200) {
 function clip(text, max = 60) {
   const value = String(text || '').trim()
   return value.length > max ? `${value.slice(0, max - 1)}…` : value
+}
+
+function titlesOf(parsed) {
+  if (!Array.isArray(parsed?.phases)) return []
+  return parsed.phases.map((phase) => clip(phase?.title, 40)).filter(Boolean)
+}
+
+function looksTemplated(parsed) {
+  const titles = titlesOf(parsed)
+  if (titles.length === 0) return false
+  if (titles.length < 2) return true
+  const hits = titles.filter((title) => GENERIC_WORDS.some((word) => title.includes(word)))
+  return hits.length >= 2
+}
+
+async function askDeepSeek(apiKey, messages) {
+  const response = await fetch('https://api.deepseek.com/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: 'deepseek-flash',
+      messages,
+      temperature: 0.6,
+      max_tokens: 1200,
+      response_format: { type: 'json_object' },
+    }),
+  })
+
+  if (!response.ok) {
+    console.error('deepseek_error', response.status, await response.text())
+    throw new Error('AI 这次没答上来')
+  }
+
+  const data = await response.json()
+  const text = data?.choices?.[0]?.message?.content || ''
+
+  try {
+    return JSON.parse(text)
+  } catch {
+    console.error('deepseek_bad_json', text.slice(0, 300))
+    throw new Error('AI 返回的格式不对')
+  }
 }
 
 Deno.serve(async (req) => {
@@ -66,57 +135,54 @@ Deno.serve(async (req) => {
   }
 
   const prompt = clip(payload?.prompt, 500)
+  const projectName = clip(payload?.name, 60)
   if (prompt.length < 4) {
     return json({ ok: false, reason: '再多写一点：要交付什么、给谁看、大概多长时间。' })
   }
 
-  const response = await fetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: 'deepseek-chat',
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: prompt },
-      ],
-      temperature: 0.5,
-      max_tokens: 900,
-      response_format: { type: 'json_object' },
-    }),
-  })
+  const userContent = projectName
+    ? `项目名：${projectName}\n描述：${prompt}`
+    : `描述：${prompt}`
 
-  if (!response.ok) {
-    console.error('deepseek_error', response.status, await response.text())
-    return json({ error: 'AI 这次没答上来，先用本地拆解' }, 502)
-  }
-
-  const data = await response.json()
-  const text = data?.choices?.[0]?.message?.content || ''
+  const messages = [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: userContent },
+  ]
 
   let parsed = null
   try {
-    parsed = JSON.parse(text)
-  } catch {
-    console.error('deepseek_bad_json', text.slice(0, 300))
-    return json({ error: 'AI 返回的格式不对，先用本地拆解' }, 502)
+    parsed = await askDeepSeek(apiKey, messages)
+
+    // AI 明说拆不了：原样交给前端弹窗，不要回退成本地模板
+    if (parsed?.ok === false) {
+      return json({ ok: false, reason: clip(parsed?.reason, 120) || '这段描述还拆不开，再多写一点。' })
+    }
+
+    // 阶段名又滑回通用模板时，带着纠正要求重试一次（只有这种情况才多花一次钱）
+    if (looksTemplated(parsed)) {
+      parsed = await askDeepSeek(apiKey, [
+        ...messages,
+        { role: 'assistant', content: JSON.stringify(parsed) },
+        { role: 'user', content: RETRY_NOTE },
+      ])
+    }
+  } catch (err) {
+    console.error('wbs_suggest_failed', err?.message || err)
+    return json({ error: 'AI 这次没答上来，先用本地拆解' }, 502)
   }
 
-  // AI 明说拆不了：原样交给前端弹窗，不要回退成本地模板
   if (parsed?.ok === false) {
     return json({ ok: false, reason: clip(parsed?.reason, 120) || '这段描述还拆不开，再多写一点。' })
   }
 
-  const phases = Array.isArray(parsed?.phases) ? parsed.phases.slice(0, 3) : []
+  const phases = Array.isArray(parsed?.phases) ? parsed.phases.slice(0, 4) : []
   const steps = []
 
   phases.forEach((phase, index) => {
     const title = clip(phase?.title, 20)
     if (!title) return
 
-    const tasks = Array.isArray(phase?.tasks) ? phase.tasks.slice(0, 3) : []
+    const tasks = Array.isArray(phase?.tasks) ? phase.tasks.slice(0, 4) : []
     const validTasks = []
 
     tasks.forEach((task) => {
@@ -131,7 +197,7 @@ Deno.serve(async (req) => {
 
     if (validTasks.length === 0) return
 
-    steps.push({ depth: 0, name: clip(`阶段${'一二三'[index]} · ${title}`) })
+    steps.push({ depth: 0, name: clip(`阶段${'一二三四'[index]} · ${title}`) })
 
     validTasks.forEach(({ taskName, subtasks }) => {
       steps.push({ depth: 1, name: taskName })

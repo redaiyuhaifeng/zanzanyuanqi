@@ -88,9 +88,9 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
 
     try {
       const result = await Promise.race([
-        suggestProjectWbs(text),
+        suggestProjectWbs(text, name.trim()),
         new Promise((_, reject) => {
-          setTimeout(() => reject(new Error('AI 超时')), 15000)
+          setTimeout(() => reject(new Error('AI 超时')), 25000)
         }),
       ])
 

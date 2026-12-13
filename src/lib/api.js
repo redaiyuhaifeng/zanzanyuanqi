@@ -805,9 +805,9 @@ export async function settleProject(userId, project, { note, image }) {
 }
 
 // AI 拆解：只把用户写的 prompt 发上去；返回 { ok: true, steps } 或 { ok: false, reason }
-export async function suggestProjectWbs(prompt) {
+export async function suggestProjectWbs(prompt, name = '') {
   const { data, error } = await supabase.functions.invoke('wbs-suggest', {
-    body: { prompt },
+    body: { prompt, name },
   })
 
   if (error) throw error
