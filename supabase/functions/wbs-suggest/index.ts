@@ -84,6 +84,35 @@ function upstreamMessage(status, body) {
   return `DeepSeek 返回 ${status}`
 }
 
+// 模型偶尔会裹一层 markdown 代码块或前后多说一句，这里尽量把 JSON 本体抠出来
+function parseLooseJson(text) {
+  const raw = String(text || '').trim()
+  if (!raw) return null
+
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/, '')
+    .trim()
+
+  try {
+    return JSON.parse(cleaned)
+  } catch {
+    // 继续尝试截取第一个 { 到最后一个 }
+  }
+
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start >= 0 && end > start) {
+    try {
+      return JSON.parse(cleaned.slice(start, end + 1))
+    } catch {
+      return null
+    }
+  }
+
+  return null
+}
+
 async function askDeepSeek(apiKey, messages) {
   let lastMessage = 'AI 这次没答上来'
 
@@ -101,7 +130,10 @@ async function askDeepSeek(apiKey, messages) {
           model,
           messages,
           temperature: 0.6,
-          max_tokens: 1200,
+          max_tokens: 1600,
+          // deepseek-flash 默认开思考模式，思维链会挤占 max_tokens 把 JSON 截断，
+          // 这个任务不需要推理过程，直接关掉
+          thinking: { type: 'disabled' },
           response_format: { type: 'json_object' },
         }),
       })
@@ -125,13 +157,16 @@ async function askDeepSeek(apiKey, messages) {
 
     const data = await response.json()
     const text = data?.choices?.[0]?.message?.content || ''
+    const parsed = parseLooseJson(text)
+    if (parsed) return parsed
 
-    try {
-      return JSON.parse(text)
-    } catch {
-      console.error('deepseek_bad_json', text.slice(0, 300))
-      throw new Error('AI 返回的格式不对')
-    }
+    console.error(
+      'deepseek_bad_json',
+      `len=${text.length}`,
+      `head=${text.slice(0, 120)}`,
+      `tail=${text.slice(-120)}`,
+    )
+    throw new Error(`AI 返回的格式不对（长度 ${text.length}）`)
   }
 
   throw new Error(lastMessage)
