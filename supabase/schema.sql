@@ -46,6 +46,21 @@ create table if not exists public.tasks (
   created_at timestamptz not null default now()
 );
 
+-- 待办看板需要的补充字段（老库用 add column 补，新库同样可重复执行）
+alter table public.tasks add column if not exists category text not null default 'other';
+alter table public.tasks add column if not exists urgency text not null default 'mid';
+alter table public.tasks add column if not exists note text;
+alter table public.tasks add column if not exists assignee text;
+alter table public.tasks add column if not exists deliverable text;
+alter table public.tasks add column if not exists due_date date;
+alter table public.tasks add column if not exists status text not null default 'todo';
+
+-- 允许不挂在目标下的独立待办
+alter table public.tasks alter column goal_id drop not null;
+
+-- 已经完成过的事件，状态对齐
+update public.tasks set status = 'done' where is_done = true;
+
 -- ---------------------------------------------------------------
 -- 4. checkins：打卡流水（连续天数统计用）
 -- ---------------------------------------------------------------
@@ -98,6 +113,20 @@ create table if not exists public.day_checkins (
 );
 
 -- ---------------------------------------------------------------
+-- 8. task_steps：待办卡片里的子任务（WBS）
+--    顺序用 sort_order，勾选状态用 done
+-- ---------------------------------------------------------------
+create table if not exists public.task_steps (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  task_id uuid not null references public.tasks (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 40),
+  done boolean not null default false,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------
 -- 索引
 -- ---------------------------------------------------------------
 create index if not exists goals_user_idx on public.goals (user_id, created_at desc);
@@ -107,6 +136,7 @@ create index if not exists checkins_user_time_idx on public.checkins (user_id, d
 create index if not exists gacha_user_time_idx on public.gacha_records (user_id, created_at desc);
 create index if not exists ledger_user_time_idx on public.energy_ledger (user_id, created_at desc);
 create index if not exists day_checkins_user_day_idx on public.day_checkins (user_id, day desc);
+create index if not exists task_steps_task_idx on public.task_steps (task_id, sort_order);
 
 -- ---------------------------------------------------------------
 -- 行级安全：每个用户只能读写自己的行
@@ -118,6 +148,7 @@ alter table public.checkins enable row level security;
 alter table public.energy_ledger enable row level security;
 alter table public.gacha_records enable row level security;
 alter table public.day_checkins enable row level security;
+alter table public.task_steps enable row level security;
 
 -- profiles：用 id 对齐 auth.uid()
 drop policy if exists profiles_select_own on public.profiles;
@@ -141,7 +172,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['goals', 'tasks', 'checkins', 'energy_ledger', 'gacha_records', 'day_checkins']
+  foreach t in array array['goals', 'tasks', 'checkins', 'energy_ledger', 'gacha_records', 'day_checkins', 'task_steps']
   loop
     execute format('drop policy if exists %I on public.%I', t || '_select_own', t);
     execute format(
@@ -218,5 +249,6 @@ grant select, insert, update, delete on
   public.checkins,
   public.energy_ledger,
   public.gacha_records,
-  public.day_checkins
+  public.day_checkins,
+  public.task_steps
 to authenticated;

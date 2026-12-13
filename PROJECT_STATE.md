@@ -74,6 +74,7 @@
 | 38 | 待办模块重构第 1 步（前端原型）：`/goals` 改为「待办」看板，导航「目标」同步改「待办」；背景沿用 `今日.jpg` + 米色薄纱；左侧看板 + 右侧 300px 概览栏（今日待办 / 进行中 / 今日完成 + 跳打卡日历 / 盲盒）；便利贴卡片（按 id 固定微倾、顶部胶带、分类 emoji、紧急程度虚线标签、重事件 🎁、子任务进度条）；「新建待办」右侧抽屉（名称 / 轻重 / 分类 + 折叠高级设置：紧急程度 / 备注 / 关联人 / 交付物 / 子任务 WBS 逐行添加）；现有目标与事件读库，新建待办暂存浏览器 `localStorage` | ✅ 2026-12-13 已上线（未接库） |
 | 39 | 待办模块第 2 步：三栏看板（待办 / 进行中 / 已完成）；点卡片开纸张详情弹窗（备注 / 关联人 / 交付物 / 子任务逐条勾选 / 状态三档）；卡片左侧圆形勾选完成；重事件子任务没勾完时点完成只提示剩余数量，全勾完才弹「大项目搞定啦！准备开启你的专属盲盒！」，仍需确认才开盒；编辑复用抽屉（编辑时自动展开高级设置，保留已勾子任务），删除走纸张二次确认；本地新建待办可撤回完成，数据库事件不可撤回 | ✅ 2026-12-13 已上线（补充字段仍存 localStorage） |
 | 40 | 待办模块第 3 步：任务指派日期 —— 抽屉高级设置与详情弹窗都能选日期（今天 / 清除），卡片显示「📅 今天 / 明天 / X 月 X 日」，过期标红；`CheckinCalendar` 新增 `taskDays` 入参，被指派的当天格子显示玫红小圆点；`/todo` 读取本地待办 + 补充字段算出标记日 | ✅ 2026-12-13 已上线 |
+| 41 | 待办模块第 4 步（接库）：`tasks` 增加 `category / urgency / note / assignee / deliverable / due_date / status`，`goal_id` 允许为空；新建 `task_steps`（子任务，RLS 4 条、只授权 authenticated）；新建 / 编辑 / 状态切换 / 指派日期 / 子任务勾选全部读写数据库；`/todo` 日历小圆点改由 `tasks.due_date` 计算；页面加载时自动把浏览器里暂存的待办与补充字段搬进库（搬一条删一条，失败可重试） | ✅ 2026-12-13 已上线（接库 SQL 已由所有者执行） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -174,7 +175,7 @@ npm run preview
 | 低 | 滚动条常驻方案 | 从滚动页切到封面页时滚动条消失，宽度会有约 15px 变化；若要彻底消除，需接受封面右侧常驻细滚动条，**所有者尚未决定** |
 | 低 | 删除 `.tmp/git-setup.exe` | 75MB 无用文件，未删 |
 | 低 | 小元单独动效 | 需要一张透明背景的人物 PNG 才能单独做呼吸/微动，当前只有整张背景图 |
-| 高 | 待办模块第 4 步（接库） | 前置：所有者执行待办接库 SQL（tasks 加 `category/urgency/note/assignee/deliverable/due_date/status`，新建 `task_steps` 子任务表）。跑完后再改代码：新建待办写库、补充字段落库、本地 localStorage 数据迁移，`/todo` 今日待办与日历标记改读库 |
+| ✅ | ~~待办接库 SQL~~ | 2026-12-13 所有者已在 Supabase 执行：tasks 加 7 列、goal_id 允许为空、task_steps 建表 + RLS 4 条；`supabase/schema.sql` 已同步，重建库时直接跑整份即可 |
 
 ---
 
@@ -206,14 +207,13 @@ npm run preview
 | 累计元气 | 「累计获得」= `energy_ledger` 里所有正向 `delta` 之和（完成事件 + 每日打卡），与可花费的 `profiles.energy` 余额区分开 |
 | 打卡落位 | 打卡板块放 `/todo` 顶部，原「今日待办 / 最近获得 / 今日节奏」保留在日历下方，导航文案「待办」→「打卡」 |
 | 待办页位置 | 取代原 `/goals`（路由不变），导航「目标」→「待办」；旧的目标/事件创建页不再保留，统一由新看板承接 |
-| 待办数据策略 | 第 1 步为前端原型：现有目标与事件照常读库，新建待办与新增字段（分类/紧急/备注/关联人/交付物/子任务）暂存 `localStorage`；接库放在后续步骤，届时迁移本地数据 |
+| 待办数据策略 | 新建待办与补充字段全部存数据库（`tasks` + `task_steps`）；首次打开待办页会把 localStorage 里的旧数据自动搬进库，搬一条删一条，搬完清空本地 |
+| 关联人 | 只做纯文本字段，不做邀请 / 共享 / 权限（宪法第一版不做社交与多人协作） |
 | 待办轻重 | 保留轻 / 中 / 重三档（轻 +2、中 +4、重即开盒），不改成两档；分类（学习/生活/工作/其他）是另一个维度 |
 | 待办卡片 | 便利贴样式：按 id 固定微倾（刷新不变）、顶部胶带、分类 emoji、紧急程度虚线标签（高红 / 中黄 / 低灰）、重事件 🎁、底部「N/M 个子任务已完成」进度条 |
-| 重事件完成 | 子任务全部勾完只弹提示「大项目搞定啦」，仍需用户点完成才开盒，避免勾错最后一格误触发；第 2 步实现 |
-| 关联人 | 只做纯文本字段，不做邀请 / 共享 / 权限（宪法第一版不做社交与多人协作） |
-| 待办状态 | 三态：待办 / 进行中 / 已完成；「已完成」只在本地新建待办上可撤回，数据库里的事件完成不可撤回（避免元气与流水对不上） |
 | 重事件完成 | 子任务没勾完时点完成只提示剩余数量；全部勾完才弹「大项目搞定啦！准备开启你的专属盲盒！」，仍需点确认才开盒 |
-| 待办指派日期 | 日期暂存本地补充字段（`due_date`），被指派的当天日历格显示玫红小圆点；接库后迁到 `tasks.due_date` |
+| 待办状态 | 三态：待办 / 进行中 / 已完成；已完成不可撤回（避免元气、checkins 与 energy_ledger 对不上），接库后不再有「本地可撤回」的特例 |
+| 待办指派日期 | 日期存 `tasks.due_date`，被指派的当天日历格显示玫红小圆点；卡片显示「📅 今天 / 明天 / X 月 X 日」，过期标红 |
 | 卡片与详情 | 卡片只放核心信息；点开纸张弹窗看备注 / 关联人 / 交付物 / 子任务；编辑复用新建抽屉，编辑时自动展开高级设置并保留已勾子任务 |
 
 ---
@@ -241,15 +241,15 @@ npm run preview
 ├─ public/_redirects
 ├─ public/美术/  卡面/ 背景（今日.jpg 封面、打卡.jpg 打卡页）/ 图标/ 小屋/（图片用中文文件名，放进去自动生效）
 ├─ scripts/deploy-pages.mjs  一键发布（npm run deploy:pages）
-├─ supabase/schema.sql   全库结构与 RLS（可重复执行；新增 day_checkins 后需重跑一次）
+├─ supabase/schema.sql   全库结构与 RLS（可重复执行；待办接库后需重跑一次，含 task_steps）
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  App.jsx  index.css
-   ├─ components/ NavBar  MonthlyMeter  TaskCard  CardFace  GachaModal  Toast  CheckinCalendar  CheckinModal
+   ├─ components/ NavBar  MonthlyMeter  TaskNote  TaskDetail  TaskDrawer  ConfirmDialog  TaskCard  CardFace  GachaModal  Toast  CheckinCalendar  CheckinModal
    ├─ context/AuthContext.jsx
    ├─ data/cards.js
-   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js
-   └─ pages/ Login  Today（封面）  Todo（打卡 + 待办）  Goals  Gacha  Collection  Hut  Stats
+   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  board.js
+   └─ pages/ Login  Today（封面）  Todo（打卡 + 待办）  Goals（待办看板）  Gacha  Collection  Hut  Stats
 ```
 
 ---

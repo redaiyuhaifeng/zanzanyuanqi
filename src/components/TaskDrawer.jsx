@@ -23,7 +23,7 @@ const nextRowKey = () => {
 
 const emptyRows = () => [{ id: nextRowKey(), name: '', done: false }]
 
-export default function TaskDrawer({ open, initial, onClose, onSubmit }) {
+export default function TaskDrawer({ open, initial, busy = false, onClose, onSubmit }) {
   const editing = Boolean(initial)
 
   const [name, setName] = useState('')
@@ -391,10 +391,10 @@ export default function TaskDrawer({ open, initial, onClose, onSubmit }) {
           <button
             type="button"
             onClick={handleSave}
-            disabled={!ready}
+            disabled={!ready || busy}
             className="flex-1 rounded-2xl bg-sun py-3 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-soft disabled:shadow-none"
           >
-            {editing ? '保存修改' : '贴到看板上'}
+            {busy ? '保存中…' : editing ? '保存修改' : '贴到看板上'}
           </button>
         </footer>
       </aside>

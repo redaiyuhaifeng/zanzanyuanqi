@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import TaskNote from '../components/TaskNote'
 import TaskDetail from '../components/TaskDetail'
@@ -9,15 +9,19 @@ import Toast from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
 import {
   completeTask,
+  createTask,
   deleteTask,
   listGoals,
+  listTaskSteps,
   listTasks,
   openGacha,
-  updateTask as updateTaskRow,
+  replaceTaskSteps,
+  updateTask,
+  updateTaskStep,
 } from '../lib/api'
 import { TASK_TYPES, getType } from '../lib/constants'
 import { backgroundUrl } from '../lib/assets'
-import { BOARD_EXTRAS_KEY, BOARD_TASKS_KEY, dueOf, readStored } from '../lib/board'
+import { BOARD_EXTRAS_KEY, BOARD_TASKS_KEY, dueOf, loadBoardExtras, loadBoardTasks } from '../lib/board'
 import { toKey } from '../lib/checkin'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
@@ -32,7 +36,7 @@ function startOfToday() {
   return date
 }
 
-// 旧事件没有这些字段，先给一个默认值，编辑后写进 extras
+// 老数据可能缺字段，给个默认值，页面不至于空着
 function normalize(task) {
   const next = {
     category: 'other',
@@ -68,14 +72,9 @@ export default function Goals() {
 
   const [goals, setGoals] = useState([])
   const [dbTasks, setDbTasks] = useState([])
-  const [localTasks, setLocalTasks] = useState(() => {
-    const stored = readStored(BOARD_TASKS_KEY, [])
-    return Array.isArray(stored) ? stored : []
-  })
-  const [extras, setExtras] = useState(() => {
-    const stored = readStored(BOARD_EXTRAS_KEY, {})
-    return stored && typeof stored === 'object' ? stored : {}
-  })
+  // 只在「本地旧数据搬进数据库」时还会用到，搬完就是空的
+  const [localTasks, setLocalTasks] = useState(loadBoardTasks)
+  const [extras, setExtras] = useState(loadBoardExtras)
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -86,11 +85,24 @@ export default function Goals() {
   const [detailId, setDetailId] = useState(null)
   const [confirm, setConfirm] = useState(null)
   const [gacha, setGacha] = useState({ open: false, result: null })
+  const migratedRef = useRef(false)
 
   const refresh = useCallback(async () => {
-    const [nextGoals, nextTasks] = await Promise.all([listGoals(), listTasks()])
+    const [nextGoals, nextTasks, nextSteps] = await Promise.all([
+      listGoals(),
+      listTasks(),
+      listTaskSteps(),
+    ])
+
     setGoals(nextGoals)
-    setDbTasks(nextTasks)
+    setDbTasks(
+      nextTasks.map((task) => ({
+        ...task,
+        subtasks: nextSteps
+          .filter((step) => step.task_id === task.id)
+          .map((step) => ({ id: step.id, name: step.name, done: step.done })),
+      })),
+    )
   }, [])
 
   useEffect(() => {
@@ -99,11 +111,12 @@ export default function Goals() {
       .finally(() => setLoading(false))
   }, [refresh])
 
+  // 本地暂存只在搬库失败时才会继续存在，留着让页面正常显示
   useEffect(() => {
     try {
       localStorage.setItem(BOARD_TASKS_KEY, JSON.stringify(localTasks))
     } catch {
-      // 浏览器禁用本地存储时页面照常能用，只是刷新后不保留
+      // 浏览器禁用本地存储时页面照常能用
     }
   }, [localTasks])
 
@@ -152,34 +165,118 @@ export default function Goals() {
     setExtras((prev) => ({ ...prev, [id]: { ...(prev[id] || {}), ...patch } }))
   }
 
-  function handleCreate(payload) {
-    const id = `local-${Date.now()}`
-    const task = {
-      id,
-      user_id: null,
-      goal_id: null,
-      name: payload.name,
-      type: payload.type,
-      energy_value: getType(payload.type).energy,
-      is_done: false,
-      done_at: null,
-      created_at: new Date().toISOString(),
-      local: true,
+  // 一次性把浏览器里攒的待办搬进数据库：先建任务，再写子任务，最后清本地
+  useEffect(() => {
+    if (loading || migratedRef.current || !user) return
+    if (localTasks.length === 0 && Object.keys(extras).length === 0) return
+
+    migratedRef.current = true
+    const localIds = new Set(localTasks.map((task) => task.id))
+
+    ;(async () => {
+      let moved = 0
+      try {
+        for (const item of localTasks) {
+          const extra = extras[item.id] || {}
+          const created = await createTask(user.id, {
+            name: item.name,
+            type: item.type,
+            energyValue: item.energy_value,
+            category: extra.category,
+            urgency: extra.urgency,
+            note: extra.note,
+            assignee: extra.assignee,
+            deliverable: extra.deliverable,
+            dueDate: extra.due_date || null,
+            status: item.is_done ? 'done' : extra.status,
+            isDone: Boolean(item.is_done),
+            doneAt: item.done_at || null,
+          })
+
+          if (Array.isArray(extra.subtasks) && extra.subtasks.length > 0) {
+            await replaceTaskSteps(user.id, created.id, extra.subtasks)
+          }
+
+          // 搬完一条就从本地删一条，中途失败重试也不会重复建
+          setLocalTasks((prev) => prev.filter((entry) => entry.id !== item.id))
+          setExtras((prev) => {
+            const next = { ...prev }
+            delete next[item.id]
+            return next
+          })
+          moved += 1
+        }
+
+        for (const [id, patch] of Object.entries(extras)) {
+          if (localIds.has(id)) continue
+          const task = dbTasks.find((item) => item.id === id)
+          if (!task) continue
+
+          await updateTask(id, {
+            category: patch.category,
+            urgency: patch.urgency,
+            note: patch.note,
+            assignee: patch.assignee,
+            deliverable: patch.deliverable,
+            dueDate: patch.due_date,
+            status: task.is_done ? 'done' : patch.status,
+          })
+
+          if (Array.isArray(patch.subtasks)) {
+            await replaceTaskSteps(user.id, id, patch.subtasks)
+          }
+
+          setExtras((prev) => {
+            const next = { ...prev }
+            delete next[id]
+            return next
+          })
+        }
+
+        setLocalTasks([])
+        setExtras({})
+        await refresh()
+        setFlash(moved > 0 ? `本地待办已搬进数据库，共 ${moved} 条` : '待办补充信息已同步到数据库')
+      } catch (err) {
+        migratedRef.current = false
+        setFlash(`搬库没完成：${err.message}`)
+      }
+    })()
+  }, [loading, user, localTasks, extras, dbTasks, refresh])
+
+  async function handleCreate(payload) {
+    if (!user) {
+      setFlash('登录状态失效了，刷新一下再试')
+      return
     }
 
-    setLocalTasks((prev) => [task, ...prev])
-    patchExtras(id, {
-      category: payload.category,
-      urgency: payload.urgency,
-      note: payload.note,
-      assignee: payload.assignee,
-      deliverable: payload.deliverable,
-      status: 'todo',
-      subtasks: payload.subtasks,
-      due_date: payload.dueDate || null,
-    })
-    setEditor({ open: false, task: null })
-    setFlash('贴好了，先做第一步吧')
+    setBusyId('new')
+    try {
+      const created = await createTask(user.id, {
+        name: payload.name,
+        type: payload.type,
+        energyValue: getType(payload.type).energy,
+        category: payload.category,
+        urgency: payload.urgency,
+        note: payload.note,
+        assignee: payload.assignee,
+        deliverable: payload.deliverable,
+        dueDate: payload.dueDate || null,
+        status: 'todo',
+      })
+
+      if (payload.subtasks.length > 0) {
+        await replaceTaskSteps(user.id, created.id, payload.subtasks)
+      }
+
+      setEditor({ open: false, task: null })
+      await refresh()
+      setFlash('贴好了，先做第一步吧')
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
   }
 
   async function handleUpdate(task, payload) {
@@ -198,35 +295,31 @@ export default function Goals() {
               : item,
           ),
         )
+        patchExtras(task.id, {
+          category: payload.category,
+          urgency: payload.urgency,
+          note: payload.note,
+          assignee: payload.assignee,
+          deliverable: payload.deliverable,
+          subtasks: payload.subtasks,
+          due_date: payload.dueDate || null,
+        })
       } else {
-        await updateTaskRow(task.id, {
+        await updateTask(task.id, {
           name: payload.name,
           type: payload.type,
           energyValue: getType(payload.type).energy,
+          category: payload.category,
+          urgency: payload.urgency,
+          note: payload.note,
+          assignee: payload.assignee,
+          deliverable: payload.deliverable,
+          dueDate: payload.dueDate || null,
         })
-        setDbTasks((prev) =>
-          prev.map((item) =>
-            item.id === task.id
-              ? {
-                  ...item,
-                  name: payload.name,
-                  type: payload.type,
-                  energy_value: getType(payload.type).energy,
-                }
-              : item,
-          ),
-        )
+        await replaceTaskSteps(user.id, task.id, payload.subtasks)
+        await refresh()
       }
 
-      patchExtras(task.id, {
-        category: payload.category,
-        urgency: payload.urgency,
-        note: payload.note,
-        assignee: payload.assignee,
-        deliverable: payload.deliverable,
-        subtasks: payload.subtasks,
-        due_date: payload.dueDate || null,
-      })
       setEditor({ open: false, task: null })
       setDetailId(null)
       setFlash('改好了')
@@ -245,7 +338,7 @@ export default function Goals() {
         setLocalTasks((prev) => prev.filter((item) => item.id !== task.id))
       } else {
         await deleteTask(task.id)
-        setDbTasks((prev) => prev.filter((item) => item.id !== task.id))
+        await refresh()
       }
       setExtras((prev) => {
         const next = { ...prev }
@@ -259,7 +352,7 @@ export default function Goals() {
   }
 
   async function finish(task) {
-    if (!task.local && !user) {
+    if (!user) {
       setFlash('登录状态失效了，刷新一下再试')
       return
     }
@@ -275,11 +368,7 @@ export default function Goals() {
           ),
         )
         patchExtras(task.id, { status: 'done' })
-        setFlash(
-          task.type === 'heavy'
-            ? '完成啦！这个盲盒要等接库后才能真的开'
-            : `完成啦，接库后这里会 +${task.energy_value} 元气`,
-        )
+        setFlash('完成啦，这条还在本地，接库后会一起搬过去')
       } else {
         const { energyGained, needsGacha } = await completeTask(user.id, task)
 
@@ -288,9 +377,10 @@ export default function Goals() {
           setGacha({ open: true, result })
         } else if (energyGained > 0) {
           setFlash(`元气 +${energyGained}`)
+        } else {
+          setFlash('完成啦')
         }
 
-        patchExtras(task.id, { status: 'done' })
         await refresh()
         await refreshProfile()
       }
@@ -321,7 +411,7 @@ export default function Goals() {
     finish(task)
   }
 
-  function handleStatus(task, status) {
+  async function handleStatus(task, status) {
     if (status === 'done') {
       handleComplete(task)
       return
@@ -339,20 +429,62 @@ export default function Goals() {
       return
     }
 
-    patchExtras(task.id, { status })
+    if (task.local) {
+      patchExtras(task.id, { status })
+      return
+    }
+
+    setBusyId(task.id)
+    try {
+      await updateTask(task.id, { status })
+      await refresh()
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
   }
 
-  function handleToggleSubtask(task, item) {
+  async function handleToggleSubtask(task, item) {
     if (task.is_done || busyId) return
 
+    const nextDone = !item.done
     const next = (task.subtasks || []).map((step) =>
-      step.id === item.id ? { ...step, done: !step.done } : step,
+      step.id === item.id ? { ...step, done: nextDone } : step,
     )
-    patchExtras(task.id, { subtasks: next })
+
+    if (task.local) {
+      patchExtras(task.id, { subtasks: next })
+    } else {
+      setDbTasks((prev) =>
+        prev.map((entry) => (entry.id === task.id ? { ...entry, subtasks: next } : entry)),
+      )
+      try {
+        await updateTaskStep(item.id, nextDone)
+      } catch (err) {
+        setFlash(err.message)
+        await refresh()
+        return
+      }
+    }
 
     if (task.type === 'heavy' && next.length > 0 && next.every((step) => step.done)) {
       setDetailId(null)
       setConfirm({ kind: 'heavy', task: { ...task, subtasks: next } })
+    }
+  }
+
+  async function handleAssign(task, day) {
+    if (task.local) {
+      patchExtras(task.id, { due_date: day })
+      return
+    }
+
+    try {
+      await updateTask(task.id, { dueDate: day })
+      await refresh()
+    } catch (err) {
+      setFlash(err.message)
     }
   }
 
@@ -503,7 +635,7 @@ export default function Goals() {
           <section className="rounded-[20px] border border-dashed border-[#e7d7c2] px-4 py-3 text-[11px] leading-relaxed text-ink-soft">
             {energyLine}。
             <br />
-            点卡片看详情、勾子任务；重事件要等子任务全勾完才能完成。这里新建的待办先存在这台设备的浏览器里，接上数据库后会跨设备同步。
+            点卡片看详情、勾子任务；重事件要等子任务全勾完才能完成。待办存在数据库里，换设备登录同一个账号也能看到。
           </section>
         </aside>
       </div>
@@ -511,6 +643,7 @@ export default function Goals() {
       <TaskDrawer
         open={editor.open}
         initial={editor.task}
+        busy={busyId === 'new' || (editor.task ? busyId === editor.task.id : false)}
         onClose={() => setEditor({ open: false, task: null })}
         onSubmit={(payload) =>
           editor.task ? handleUpdate(editor.task, payload) : handleCreate(payload)
@@ -534,7 +667,7 @@ export default function Goals() {
           onComplete={() => handleComplete(detailTask)}
           onStatus={(status) => handleStatus(detailTask, status)}
           onToggleSubtask={(item) => handleToggleSubtask(detailTask, item)}
-          onAssign={(day) => patchExtras(detailTask.id, { due_date: day })}
+          onAssign={(day) => handleAssign(detailTask, day)}
         />
       )}
 

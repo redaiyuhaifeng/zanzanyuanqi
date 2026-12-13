@@ -83,7 +83,24 @@ export async function listTasks() {
   return data ?? []
 }
 
-export async function createTask(userId, { goalId, name, type, energyValue }) {
+export async function createTask(
+  userId,
+  {
+    goalId = null,
+    name,
+    type,
+    energyValue,
+    category = 'other',
+    urgency = 'mid',
+    note = '',
+    assignee = '',
+    deliverable = '',
+    dueDate = null,
+    status = 'todo',
+    isDone = false,
+    doneAt = null,
+  },
+) {
   const { data, error } = await supabase
     .from('tasks')
     .insert({
@@ -92,6 +109,15 @@ export async function createTask(userId, { goalId, name, type, energyValue }) {
       name,
       type,
       energy_value: energyValue,
+      category,
+      urgency,
+      note,
+      assignee,
+      deliverable,
+      due_date: dueDate,
+      status,
+      is_done: isDone,
+      done_at: doneAt,
     })
     .select()
     .single()
@@ -105,12 +131,73 @@ export async function deleteTask(taskId) {
   if (error) throw error
 }
 
-// 改名 / 改轻重 / 改元气值，只动 tasks 原有字段，不碰元气流水
-export async function updateTask(taskId, { name, type, energyValue }) {
+// 只改传进来的字段：改名 / 轻重 / 元气 / 分类 / 紧急 / 备注 / 交付物 / 日期 / 状态
+export async function updateTask(taskId, patch) {
+  const columns = {
+    name: patch.name,
+    type: patch.type,
+    energy_value: patch.energyValue,
+    category: patch.category,
+    urgency: patch.urgency,
+    note: patch.note,
+    assignee: patch.assignee,
+    deliverable: patch.deliverable,
+    due_date: patch.dueDate,
+    status: patch.status,
+  }
+
+  Object.keys(columns).forEach((key) => {
+    if (columns[key] === undefined) delete columns[key]
+  })
+
+  const { error } = await supabase.from('tasks').update(columns).eq('id', taskId)
+  if (error) throw error
+}
+
+// ---------------- 子任务（WBS） ----------------
+
+export async function listTaskSteps() {
+  const { data, error } = await supabase
+    .from('task_steps')
+    .select('*')
+    .order('sort_order', { ascending: true })
+
+  if (error) throw error
+  return data ?? []
+}
+
+// 编辑时整组覆盖：先删后插，顺序按下标写进 sort_order
+export async function replaceTaskSteps(userId, taskId, steps) {
+  const { error: clearError } = await supabase
+    .from('task_steps')
+    .delete()
+    .eq('task_id', taskId)
+
+  if (clearError) throw clearError
+  if (!steps.length) return []
+
+  const { data, error } = await supabase
+    .from('task_steps')
+    .insert(
+      steps.map((step, index) => ({
+        user_id: userId,
+        task_id: taskId,
+        name: step.name,
+        done: Boolean(step.done),
+        sort_order: index,
+      })),
+    )
+    .select()
+
+  if (error) throw error
+  return data ?? []
+}
+
+export async function updateTaskStep(stepId, done) {
   const { error } = await supabase
-    .from('tasks')
-    .update({ name, type, energy_value: energyValue })
-    .eq('id', taskId)
+    .from('task_steps')
+    .update({ done })
+    .eq('id', stepId)
 
   if (error) throw error
 }
@@ -124,7 +211,7 @@ export async function completeTask(userId, task) {
 
   const { data: updated, error: taskError } = await supabase
     .from('tasks')
-    .update({ is_done: true, done_at: now })
+    .update({ is_done: true, done_at: now, status: 'done' })
     .eq('id', task.id)
     .eq('is_done', false)
     .select('id')
