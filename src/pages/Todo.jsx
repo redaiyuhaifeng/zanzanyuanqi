@@ -260,7 +260,6 @@ export default function Todo() {
               monthCount={monthCount}
               monthDays={monthDays}
               totalEarned={totalEarned}
-              balance={profile?.energy ?? 0}
             />
           </div>
         </div>
