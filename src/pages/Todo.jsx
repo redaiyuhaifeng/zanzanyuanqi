@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import MonthlyMeter from '../components/MonthlyMeter'
 import CheckinCalendar from '../components/CheckinCalendar'
@@ -22,6 +22,7 @@ import { getCard } from '../data/cards'
 import { CHECKIN_ENERGY } from '../lib/constants'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
 import { backgroundUrl } from '../lib/assets'
+import { BOARD_EXTRAS_KEY, BOARD_TASKS_KEY, dueDays, readStored } from '../lib/board'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -218,6 +219,14 @@ export default function Todo() {
     (task) => task.is_done && task.done_at && new Date(task.done_at) >= startOfToday(),
   )
   const heavyPending = pending.filter((task) => task.type === 'heavy').length
+
+  // 待办页把任务指派到某天后，日历上给那一天标一个小圆点
+  const taskDays = useMemo(() => {
+    const extras = readStored(BOARD_EXTRAS_KEY, {})
+    const local = readStored(BOARD_TASKS_KEY, [])
+    const all = [...(Array.isArray(local) ? local : []), ...tasks]
+    return dueDays(all, extras && typeof extras === 'object' ? extras : {})
+  }, [tasks])
 
   const isTodaySelected = selectedKey === todayKey
   const selectedInfo = checkins[selectedKey]
@@ -480,6 +489,7 @@ export default function Todo() {
               checkins={checkins}
               selectedKey={selectedKey}
               onSelect={setSelectedKey}
+              taskDays={taskDays}
             />
           </div>
         </div>

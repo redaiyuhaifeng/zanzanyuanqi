@@ -1,4 +1,5 @@
 import { getType } from '../lib/constants'
+import { dueLabel, isOverdue } from '../lib/board'
 
 const CATEGORY = {
   study: { label: '学习', icon: '📚' },
@@ -29,22 +30,33 @@ function tiltOf(id = '') {
   return ((hash % 5) - 2) * 0.8
 }
 
-export default function TaskNote({ task, goalTitle }) {
+export default function TaskNote({ task, goalTitle, busy, onOpen, onComplete }) {
   const meta = getType(task.type)
   const category = CATEGORY[task.category] || CATEGORY.other
   const urgency = URGENCY[task.urgency] || URGENCY.mid
   const subtasks = Array.isArray(task.subtasks) ? task.subtasks : []
   const doneSubtasks = subtasks.filter((item) => item.done).length
   const percent = subtasks.length ? Math.round((doneSubtasks / subtasks.length) * 100) : 0
+  const done = Boolean(task.is_done)
 
   return (
     <article
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onOpen?.()
+        }
+      }}
       style={{ transform: `rotate(${tiltOf(task.id)}deg)` }}
       className={[
-        'relative rounded-[6px] bg-[#fffdf3] px-4 pb-3.5 pt-4',
+        'relative cursor-pointer rounded-[6px] bg-[#fffdf3] px-4 pb-3.5 pt-4 outline-none',
         'shadow-[0_16px_26px_-22px_rgba(122,106,96,0.85),inset_0_1px_0_rgba(255,255,255,0.9)]',
-        'ring-1 ring-[#f2e4d1]',
-        task.is_done ? 'opacity-65' : '',
+        'ring-1 ring-[#f2e4d1] transition-shadow hover:shadow-[0_18px_30px_-20px_rgba(122,106,96,0.9)]',
+        'focus-visible:ring-2 focus-visible:ring-sun/60',
+        done ? 'opacity-65' : '',
       ].join(' ')}
     >
       {/* 顶端的一小条胶带 */}
@@ -54,17 +66,35 @@ export default function TaskNote({ task, goalTitle }) {
       />
 
       <div className="flex items-start gap-2">
-        <span aria-hidden className="mt-0.5 shrink-0 text-base leading-none">
-          {category.icon}
-        </span>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            if (!done) onComplete?.()
+          }}
+          disabled={done || busy}
+          aria-label={done ? '已完成' : '标记完成'}
+          className={[
+            'mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 border-dashed text-[11px] transition',
+            done
+              ? 'border-mint bg-mint text-white'
+              : busy
+                ? 'cursor-wait border-sun/60 text-sun'
+                : 'border-line text-transparent hover:border-sun hover:text-sun',
+          ].join(' ')}
+        >
+          {done ? '✓' : busy ? '…' : '✓'}
+        </button>
+
         <h3
           className={[
             'min-w-0 flex-1 text-[15px] font-semibold leading-snug',
-            task.is_done ? 'text-ink-soft line-through' : 'text-ink',
+            done ? 'text-ink-soft line-through' : 'text-ink',
           ].join(' ')}
         >
           {task.name}
         </h3>
+
         <span className={`shrink-0 rounded-[4px] px-1.5 py-0.5 text-[11px] ${urgency.chip}`}>
           {urgency.label}
         </span>
@@ -73,9 +103,27 @@ export default function TaskNote({ task, goalTitle }) {
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-soft">
         <span className={`rounded-full px-2 py-0.5 ${BADGE[task.type]}`}>{meta.label}</span>
         {task.type === 'heavy' && (
-          <span className="rounded-full bg-berry/10 px-2 py-0.5 text-berry">🎁 完成即开盒</span>
+          <span className="rounded-full bg-berry/10 px-2 py-0.5 text-berry">🎁 开盒</span>
         )}
-        {goalTitle && <span className="min-w-0 truncate">{goalTitle}</span>}
+        {task.status === 'doing' && !done && (
+          <span className="rounded-full bg-sun-soft px-2 py-0.5 text-[#8a6427]">进行中</span>
+        )}
+        {task.due_date && (
+          <span
+            className={`rounded-full px-2 py-0.5 ${
+              isOverdue(task.due_date) && !done ? 'bg-berry/10 text-berry' : 'bg-white/80'
+            }`}
+          >
+            📅 {dueLabel(task.due_date)}
+          </span>
+        )}
+        <span className="min-w-0 truncate">
+          <span aria-hidden className="mr-0.5">
+            {category.icon}
+          </span>
+          {category.label}
+        </span>
+        {goalTitle && <span className="min-w-0 truncate">· {goalTitle}</span>}
       </div>
 
       <div className="mt-3">

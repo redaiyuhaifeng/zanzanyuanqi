@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { TASK_TYPES, getType } from '../lib/constants'
+import { toKey } from '../lib/checkin'
 
 const CATEGORIES = [
   { key: 'study', label: '学习', icon: '📚' },
@@ -20,9 +21,11 @@ const nextRowKey = () => {
   return `row-${Date.now()}-${seed}`
 }
 
-const EMPTY_ROWS = () => [{ id: nextRowKey(), name: '' }]
+const emptyRows = () => [{ id: nextRowKey(), name: '', done: false }]
 
-export default function TaskDrawer({ open, onClose, onCreate }) {
+export default function TaskDrawer({ open, initial, onClose, onSubmit }) {
+  const editing = Boolean(initial)
+
   const [name, setName] = useState('')
   const [type, setType] = useState('light')
   const [category, setCategory] = useState('study')
@@ -31,21 +34,31 @@ export default function TaskDrawer({ open, onClose, onCreate }) {
   const [note, setNote] = useState('')
   const [assignee, setAssignee] = useState('')
   const [deliverable, setDeliverable] = useState('')
-  const [rows, setRows] = useState(EMPTY_ROWS)
+  const [due, setDue] = useState('')
+  const [rows, setRows] = useState(emptyRows)
 
-  // 每次打开都是崭新的一页
+  // 打开时：新建用空白页，编辑用原值
   useEffect(() => {
     if (!open) return
-    setName('')
-    setType('light')
-    setCategory('study')
-    setAdvanced(false)
-    setUrgency('mid')
-    setNote('')
-    setAssignee('')
-    setDeliverable('')
-    setRows(EMPTY_ROWS())
-  }, [open])
+    setName(initial?.name || '')
+    setType(initial?.type || 'light')
+    setCategory(initial?.category || 'study')
+    setAdvanced(editing)
+    setUrgency(initial?.urgency || 'mid')
+    setNote(initial?.note || '')
+    setAssignee(initial?.assignee || '')
+    setDeliverable(initial?.deliverable || '')
+    setDue(initial?.due_date || '')
+    setRows(
+      initial?.subtasks?.length
+        ? initial.subtasks.map((item) => ({
+            id: item.id,
+            name: item.name,
+            done: Boolean(item.done),
+          }))
+        : emptyRows(),
+    )
+  }, [open, initial, editing])
 
   // 抽屉打开时锁滚动，并把滚动条宽度写进 --lock-gutter，页面背景层不会跟着缩放
   useEffect(() => {
@@ -80,7 +93,7 @@ export default function TaskDrawer({ open, onClose, onCreate }) {
   }
 
   function addRow() {
-    setRows((prev) => [...prev, { id: nextRowKey(), name: '' }])
+    setRows((prev) => [...prev, { id: nextRowKey(), name: '', done: false }])
   }
 
   function removeRow(id) {
@@ -97,11 +110,14 @@ export default function TaskDrawer({ open, onClose, onCreate }) {
   function handleSave() {
     if (!ready) return
     const subtasks = rows
-      .map((row) => row.name.trim())
-      .filter(Boolean)
-      .map((text, index) => ({ id: `step-${Date.now()}-${index}`, name: text, done: false }))
+      .filter((row) => row.name.trim())
+      .map((row, index) => ({
+        id: row.id.startsWith('row-') ? `step-${Date.now()}-${index}` : row.id,
+        name: row.name.trim(),
+        done: row.done,
+      }))
 
-    onCreate({
+    onSubmit({
       name: name.trim(),
       type,
       category,
@@ -109,6 +125,7 @@ export default function TaskDrawer({ open, onClose, onCreate }) {
       note: note.trim(),
       assignee: assignee.trim(),
       deliverable: deliverable.trim(),
+      dueDate: due || null,
       subtasks,
     })
   }
@@ -129,7 +146,7 @@ export default function TaskDrawer({ open, onClose, onCreate }) {
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label="新建待办"
+        aria-label={editing ? '编辑待办' : '新建待办'}
         inert={!open}
         className={`absolute right-0 top-0 flex h-full w-[min(94vw,430px)] flex-col bg-[#fffdf7] shadow-[0_0_50px_-12px_rgba(58,46,40,0.35)] transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           open ? 'translate-x-0' : 'translate-x-full'
@@ -137,8 +154,10 @@ export default function TaskDrawer({ open, onClose, onCreate }) {
       >
         <header className="flex items-start justify-between gap-3 border-b border-line/70 px-5 py-4">
           <div>
-            <p className="text-[11px] tracking-[0.2em] text-ink-soft">写一张新的</p>
-            <h2 className="mt-1 text-lg font-semibold">新建待办</h2>
+            <p className="text-[11px] tracking-[0.2em] text-ink-soft">
+              {editing ? '改一改这张' : '写一张新的'}
+            </p>
+            <h2 className="mt-1 text-lg font-semibold">{editing ? '编辑待办' : '新建待办'}</h2>
           </div>
           <button
             type="button"
@@ -251,6 +270,33 @@ export default function TaskDrawer({ open, onClose, onCreate }) {
                   </div>
                 </div>
 
+                <div>
+                  <p className="text-xs text-ink-soft">安排到哪天（日历上会标一个小圆点）</p>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={due}
+                      onChange={(event) => setDue(event.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-line bg-white/85 px-2 py-1.5 text-xs outline-none transition focus:border-sun"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDue(toKey(new Date()))}
+                      className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-[11px] text-ink-soft transition hover:border-sun/60 hover:text-ink"
+                    >
+                      今天
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDue('')}
+                      disabled={!due}
+                      className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-[11px] text-ink-soft transition hover:border-sun/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      清除
+                    </button>
+                  </div>
+                </div>
+
                 <label className="block">
                   <span className="text-xs text-ink-soft">备注</span>
                   <textarea
@@ -348,7 +394,7 @@ export default function TaskDrawer({ open, onClose, onCreate }) {
             disabled={!ready}
             className="flex-1 rounded-2xl bg-sun py-3 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-soft disabled:shadow-none"
           >
-            贴到看板上
+            {editing ? '保存修改' : '贴到看板上'}
           </button>
         </footer>
       </aside>

@@ -5,12 +5,14 @@ export default function CheckinCalendar({
   selectedKey = '',
   onSelect,
   monthDate = new Date(),
+  taskDays = [],
 }) {
   const year = monthDate.getFullYear()
   const month = monthDate.getMonth()
   const weeks = monthGrid(year, month)
   const today = startOfDay()
   const todayKey = toKey(today)
+  const taskDaySet = new Set(taskDays)
 
   return (
     <section className="w-full">
@@ -80,7 +82,7 @@ export default function CheckinCalendar({
                     type="button"
                     disabled={!clickable}
                     onClick={clickable ? () => onSelect?.(key) : undefined}
-                    aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${checkinName(info)}` : ''}`}
+                    aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${checkinName(info)}` : ''}${taskDaySet.has(key) ? '，有指派待办' : ''}`}
                     aria-current={isSelected ? 'true' : undefined}
                     data-day={key}
                     style={{ transform: `rotate(${tiltOf(date.getDate())}deg)` }}
@@ -90,8 +92,16 @@ export default function CheckinCalendar({
                         : 'cursor-default'
                     }`}
                   >
-                    <span className={`text-[11px] tabular-nums leading-none ${numberTone}`}>
+                    <span
+                      className={`flex items-center gap-1 text-[11px] tabular-nums leading-none ${numberTone}`}
+                    >
                       {date.getDate()}
+                      {taskDaySet.has(key) && (
+                        <span
+                          aria-hidden
+                          className="h-1.5 w-1.5 rounded-full bg-berry/75"
+                        />
+                      )}
                     </span>
 
                     {type && (

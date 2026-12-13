@@ -105,6 +105,16 @@ export async function deleteTask(taskId) {
   if (error) throw error
 }
 
+// 改名 / 改轻重 / 改元气值，只动 tasks 原有字段，不碰元气流水
+export async function updateTask(taskId, { name, type, energyValue }) {
+  const { error } = await supabase
+    .from('tasks')
+    .update({ name, type, energy_value: energyValue })
+    .eq('id', taskId)
+
+  if (error) throw error
+}
+
 // ---------------- 打卡 ----------------
 
 // 完成一个事件：写任务状态、打卡流水、元气流水、更新元气

@@ -1,14 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import TaskNote from '../components/TaskNote'
+import TaskDetail from '../components/TaskDetail'
 import TaskDrawer from '../components/TaskDrawer'
+import ConfirmDialog from '../components/ConfirmDialog'
+import GachaModal from '../components/GachaModal'
 import Toast from '../components/Toast'
-import { listGoals, listTasks } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+import {
+  completeTask,
+  deleteTask,
+  listGoals,
+  listTasks,
+  openGacha,
+  updateTask as updateTaskRow,
+} from '../lib/api'
 import { TASK_TYPES, getType } from '../lib/constants'
 import { backgroundUrl } from '../lib/assets'
-
-// 新建的待办先存在浏览器本地，接数据库前不会丢，但换设备看不到
-const LOCAL_KEY = 'yuanqi.board.tasks.v1'
+import { BOARD_EXTRAS_KEY, BOARD_TASKS_KEY, dueOf, readStored } from '../lib/board'
+import { toKey } from '../lib/checkin'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -22,27 +32,20 @@ function startOfToday() {
   return date
 }
 
-function loadLocalTasks() {
-  try {
-    const raw = localStorage.getItem(LOCAL_KEY)
-    const list = JSON.parse(raw)
-    return Array.isArray(list) ? list : []
-  } catch {
-    return []
-  }
-}
-
-// 旧事件没有这些字段，先给一个默认值，等下一步能编辑了再改
+// 旧事件没有这些字段，先给一个默认值，编辑后写进 extras
 function normalize(task) {
-  return {
+  const next = {
     category: 'other',
     urgency: 'mid',
     note: '',
     assignee: '',
     deliverable: '',
+    status: 'todo',
     ...task,
     subtasks: Array.isArray(task.subtasks) ? task.subtasks : [],
   }
+  if (next.is_done) next.status = 'done'
+  return next
 }
 
 function Lane({ title, hint, count, children }) {
@@ -61,60 +64,98 @@ function Lane({ title, hint, count, children }) {
 }
 
 export default function Goals() {
+  const { user, refreshProfile } = useAuth()
+
   const [goals, setGoals] = useState([])
   const [dbTasks, setDbTasks] = useState([])
-  const [localTasks, setLocalTasks] = useState(loadLocalTasks)
+  const [localTasks, setLocalTasks] = useState(() => {
+    const stored = readStored(BOARD_TASKS_KEY, [])
+    return Array.isArray(stored) ? stored : []
+  })
+  const [extras, setExtras] = useState(() => {
+    const stored = readStored(BOARD_EXTRAS_KEY, {})
+    return stored && typeof stored === 'object' ? stored : {}
+  })
+
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [drawerOpen, setDrawerOpen] = useState(false)
   const [flash, setFlash] = useState('')
+  const [busyId, setBusyId] = useState(null)
 
-  useEffect(() => {
-    let alive = true
-    Promise.all([listGoals(), listTasks()])
-      .then(([nextGoals, nextTasks]) => {
-        if (!alive) return
-        setGoals(nextGoals)
-        setDbTasks(nextTasks.map(normalize))
-      })
-      .catch((err) => alive && setError(err.message))
-      .finally(() => alive && setLoading(false))
-    return () => {
-      alive = false
-    }
+  const [editor, setEditor] = useState({ open: false, task: null })
+  const [detailId, setDetailId] = useState(null)
+  const [confirm, setConfirm] = useState(null)
+  const [gacha, setGacha] = useState({ open: false, result: null })
+
+  const refresh = useCallback(async () => {
+    const [nextGoals, nextTasks] = await Promise.all([listGoals(), listTasks()])
+    setGoals(nextGoals)
+    setDbTasks(nextTasks)
   }, [])
 
   useEffect(() => {
+    refresh()
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [refresh])
+
+  useEffect(() => {
     try {
-      localStorage.setItem(LOCAL_KEY, JSON.stringify(localTasks))
+      localStorage.setItem(BOARD_TASKS_KEY, JSON.stringify(localTasks))
     } catch {
-      // 浏览器禁用本地存储时，页面照样能用，只是刷新后不保留
+      // 浏览器禁用本地存储时页面照常能用，只是刷新后不保留
     }
   }, [localTasks])
 
   useEffect(() => {
+    try {
+      localStorage.setItem(BOARD_EXTRAS_KEY, JSON.stringify(extras))
+    } catch {
+      // 同上
+    }
+  }, [extras])
+
+  useEffect(() => {
     if (!flash) return undefined
-    const timer = setTimeout(() => setFlash(''), 2200)
+    const timer = setTimeout(() => setFlash(''), 2400)
     return () => clearTimeout(timer)
   }, [flash])
 
-  const tasks = useMemo(() => [...localTasks, ...dbTasks], [localTasks, dbTasks])
+  const tasks = useMemo(
+    () =>
+      [...localTasks, ...dbTasks].map((task) =>
+        normalize({ ...task, ...(extras[task.id] || {}) }),
+      ),
+    [localTasks, dbTasks, extras],
+  )
 
   const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
-  const pending = tasks.filter((task) => !task.is_done)
+  const todo = tasks.filter((task) => !task.is_done && task.status !== 'doing')
+  const doing = tasks.filter((task) => !task.is_done && task.status === 'doing')
   const done = tasks.filter((task) => task.is_done)
   const doneToday = done.filter(
     (task) => task.done_at && new Date(task.done_at) >= startOfToday(),
   ).length
-  const heavyPending = pending.filter((task) => task.type === 'heavy').length
+  const heavyPending = tasks.filter((task) => !task.is_done && task.type === 'heavy').length
+  const todayKey = toKey(new Date())
+  const todayDue = tasks.filter(
+    (task) => !task.is_done && dueOf(task, extras) === todayKey,
+  ).length
 
   const energyLine = TASK_TYPES.map((item) =>
     item.key === 'heavy' ? `${item.label}完成即开盒` : `${item.label} +${item.energy}`,
   ).join(' · ')
 
+  const detailTask = detailId ? tasks.find((task) => task.id === detailId) : null
+
+  function patchExtras(id, patch) {
+    setExtras((prev) => ({ ...prev, [id]: { ...(prev[id] || {}), ...patch } }))
+  }
+
   function handleCreate(payload) {
-    const task = normalize({
-      id: `local-${Date.now()}`,
+    const id = `local-${Date.now()}`
+    const task = {
+      id,
       user_id: null,
       goal_id: null,
       name: payload.name,
@@ -123,17 +164,196 @@ export default function Goals() {
       is_done: false,
       done_at: null,
       created_at: new Date().toISOString(),
+      local: true,
+    }
+
+    setLocalTasks((prev) => [task, ...prev])
+    patchExtras(id, {
       category: payload.category,
       urgency: payload.urgency,
       note: payload.note,
       assignee: payload.assignee,
       deliverable: payload.deliverable,
+      status: 'todo',
       subtasks: payload.subtasks,
+      due_date: payload.dueDate || null,
     })
-
-    setLocalTasks((prev) => [task, ...prev])
-    setDrawerOpen(false)
+    setEditor({ open: false, task: null })
     setFlash('贴好了，先做第一步吧')
+  }
+
+  async function handleUpdate(task, payload) {
+    setBusyId(task.id)
+    try {
+      if (task.local) {
+        setLocalTasks((prev) =>
+          prev.map((item) =>
+            item.id === task.id
+              ? {
+                  ...item,
+                  name: payload.name,
+                  type: payload.type,
+                  energy_value: getType(payload.type).energy,
+                }
+              : item,
+          ),
+        )
+      } else {
+        await updateTaskRow(task.id, {
+          name: payload.name,
+          type: payload.type,
+          energyValue: getType(payload.type).energy,
+        })
+        setDbTasks((prev) =>
+          prev.map((item) =>
+            item.id === task.id
+              ? {
+                  ...item,
+                  name: payload.name,
+                  type: payload.type,
+                  energy_value: getType(payload.type).energy,
+                }
+              : item,
+          ),
+        )
+      }
+
+      patchExtras(task.id, {
+        category: payload.category,
+        urgency: payload.urgency,
+        note: payload.note,
+        assignee: payload.assignee,
+        deliverable: payload.deliverable,
+        subtasks: payload.subtasks,
+        due_date: payload.dueDate || null,
+      })
+      setEditor({ open: false, task: null })
+      setDetailId(null)
+      setFlash('改好了')
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleDelete(task) {
+    setConfirm(null)
+    setDetailId(null)
+    try {
+      if (task.local) {
+        setLocalTasks((prev) => prev.filter((item) => item.id !== task.id))
+      } else {
+        await deleteTask(task.id)
+        setDbTasks((prev) => prev.filter((item) => item.id !== task.id))
+      }
+      setExtras((prev) => {
+        const next = { ...prev }
+        delete next[task.id]
+        return next
+      })
+      setFlash('撕掉了')
+    } catch (err) {
+      setFlash(err.message)
+    }
+  }
+
+  async function finish(task) {
+    if (!task.local && !user) {
+      setFlash('登录状态失效了，刷新一下再试')
+      return
+    }
+
+    setBusyId(task.id)
+    try {
+      if (task.local) {
+        setLocalTasks((prev) =>
+          prev.map((item) =>
+            item.id === task.id
+              ? { ...item, is_done: true, done_at: new Date().toISOString() }
+              : item,
+          ),
+        )
+        patchExtras(task.id, { status: 'done' })
+        setFlash(
+          task.type === 'heavy'
+            ? '完成啦！这个盲盒要等接库后才能真的开'
+            : `完成啦，接库后这里会 +${task.energy_value} 元气`,
+        )
+      } else {
+        const { energyGained, needsGacha } = await completeTask(user.id, task)
+
+        if (needsGacha) {
+          const result = await openGacha(user.id, 'heavy')
+          setGacha({ open: true, result })
+        } else if (energyGained > 0) {
+          setFlash(`元气 +${energyGained}`)
+        }
+
+        patchExtras(task.id, { status: 'done' })
+        await refresh()
+        await refreshProfile()
+      }
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+      setDetailId(null)
+      setConfirm(null)
+    }
+  }
+
+  function handleComplete(task) {
+    if (task.is_done || busyId) return
+
+    if (task.type === 'heavy') {
+      const subtasks = task.subtasks || []
+      const left = subtasks.filter((item) => !item.done).length
+      if (left > 0) {
+        setFlash(`还有 ${left} 个子任务没勾完，先把它们做完`)
+        return
+      }
+      setDetailId(null)
+      setConfirm({ kind: 'heavy', task })
+      return
+    }
+
+    finish(task)
+  }
+
+  function handleStatus(task, status) {
+    if (status === 'done') {
+      handleComplete(task)
+      return
+    }
+
+    if (task.is_done) {
+      if (!task.local) return
+      setLocalTasks((prev) =>
+        prev.map((item) =>
+          item.id === task.id ? { ...item, is_done: false, done_at: null } : item,
+        ),
+      )
+      patchExtras(task.id, { status })
+      setFlash('撤回完成，接着做吧')
+      return
+    }
+
+    patchExtras(task.id, { status })
+  }
+
+  function handleToggleSubtask(task, item) {
+    if (task.is_done || busyId) return
+
+    const next = (task.subtasks || []).map((step) =>
+      step.id === item.id ? { ...step, done: !step.done } : step,
+    )
+    patchExtras(task.id, { subtasks: next })
+
+    if (task.type === 'heavy' && next.length > 0 && next.every((step) => step.done)) {
+      setDetailId(null)
+      setConfirm({ kind: 'heavy', task: { ...task, subtasks: next } })
+    }
   }
 
   return (
@@ -161,7 +381,7 @@ export default function Goals() {
         </div>
         <button
           type="button"
-          onClick={() => setDrawerOpen(true)}
+          onClick={() => setEditor({ open: true, task: null })}
           className="rounded-full bg-sun px-5 py-2.5 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition hover:brightness-[1.03]"
         >
           ＋ 新建待办
@@ -174,17 +394,43 @@ export default function Goals() {
 
       <div className="animate-rise mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
         {/* 左：任务看板 */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Lane title="待办" hint="还没开始" count={pending.length}>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Lane title="待办" hint="还没开始" count={todo.length}>
             {loading ? (
               <p className="px-1 text-xs text-ink-soft">正在读取…</p>
-            ) : pending.length === 0 ? (
+            ) : todo.length === 0 ? (
               <p className="rounded-[10px] bg-white/55 px-3 py-7 text-center text-[11px] leading-relaxed text-ink-soft">
                 还没有待办。点右上角「新建待办」，先贴一张便利贴上去。
               </p>
             ) : (
-              pending.map((task) => (
-                <TaskNote key={task.id} task={task} goalTitle={goalTitle(task.goal_id)} />
+              todo.map((task) => (
+                <TaskNote
+                  key={task.id}
+                  task={task}
+                  goalTitle={goalTitle(task.goal_id)}
+                  busy={busyId === task.id}
+                  onOpen={() => setDetailId(task.id)}
+                  onComplete={() => handleComplete(task)}
+                />
+              ))
+            )}
+          </Lane>
+
+          <Lane title="进行中" hint="正在啃" count={doing.length}>
+            {doing.length === 0 ? (
+              <p className="rounded-[10px] bg-white/55 px-3 py-7 text-center text-[11px] leading-relaxed text-ink-soft">
+                还没有进行中的事。点开一张便利贴，把状态改成「进行中」。
+              </p>
+            ) : (
+              doing.map((task) => (
+                <TaskNote
+                  key={task.id}
+                  task={task}
+                  goalTitle={goalTitle(task.goal_id)}
+                  busy={busyId === task.id}
+                  onOpen={() => setDetailId(task.id)}
+                  onComplete={() => handleComplete(task)}
+                />
               ))
             )}
           </Lane>
@@ -198,7 +444,13 @@ export default function Goals() {
               </p>
             ) : (
               done.map((task) => (
-                <TaskNote key={task.id} task={task} goalTitle={goalTitle(task.goal_id)} />
+                <TaskNote
+                  key={task.id}
+                  task={task}
+                  goalTitle={goalTitle(task.goal_id)}
+                  busy={busyId === task.id}
+                  onOpen={() => setDetailId(task.id)}
+                />
               ))
             )}
           </Lane>
@@ -210,18 +462,22 @@ export default function Goals() {
             <p className="text-[11px] tracking-[0.2em] text-ink-soft">今日概览</p>
             <dl className="mt-3 grid grid-cols-3 gap-1.5 text-center">
               <div className="rounded-xl bg-white/70 py-2">
-                <dt className="text-[11px] text-ink-soft">待办</dt>
-                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{pending.length}</dd>
+                <dt className="text-[11px] text-ink-soft">今日待办</dt>
+                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{todayDue}</dd>
               </div>
               <div className="rounded-xl bg-white/70 py-2">
-                <dt className="text-[11px] text-ink-soft">重事件</dt>
-                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{heavyPending}</dd>
+                <dt className="text-[11px] text-ink-soft">进行中</dt>
+                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{doing.length}</dd>
               </div>
               <div className="rounded-xl bg-white/70 py-2">
                 <dt className="text-[11px] text-ink-soft">今日完成</dt>
                 <dd className="mt-0.5 text-lg font-semibold tabular-nums">{doneToday}</dd>
               </div>
             </dl>
+            <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">
+              全部待办 <span className="tabular-nums text-ink">{todo.length + doing.length}</span> 件，
+              其中重事件 <span className="tabular-nums text-ink">{heavyPending}</span> 件，完成即开盒。
+            </p>
           </section>
 
           <section className="rounded-[20px] bg-[#fffdf7]/88 p-4 shadow-[0_20px_44px_-34px_rgba(122,106,96,0.6)] ring-1 ring-white/70 backdrop-blur-[3px]">
@@ -247,16 +503,66 @@ export default function Goals() {
           <section className="rounded-[20px] border border-dashed border-[#e7d7c2] px-4 py-3 text-[11px] leading-relaxed text-ink-soft">
             {energyLine}。
             <br />
-            这里新建的待办先存在这台设备的浏览器里，接上数据库后会跨设备同步；子任务的勾选、编辑和删除在下一步开放。
+            点卡片看详情、勾子任务；重事件要等子任务全勾完才能完成。这里新建的待办先存在这台设备的浏览器里，接上数据库后会跨设备同步。
           </section>
         </aside>
       </div>
 
       <TaskDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        onCreate={handleCreate}
+        open={editor.open}
+        initial={editor.task}
+        onClose={() => setEditor({ open: false, task: null })}
+        onSubmit={(payload) =>
+          editor.task ? handleUpdate(editor.task, payload) : handleCreate(payload)
+        }
       />
+
+      {detailTask && (
+        <TaskDetail
+          task={detailTask}
+          goalTitle={goalTitle(detailTask.goal_id)}
+          busy={busyId === detailTask.id}
+          onClose={() => setDetailId(null)}
+          onEdit={() => {
+            setEditor({ open: true, task: detailTask })
+            setDetailId(null)
+          }}
+          onDelete={() => {
+            setDetailId(null)
+            setConfirm({ kind: 'delete', task: detailTask })
+          }}
+          onComplete={() => handleComplete(detailTask)}
+          onStatus={(status) => handleStatus(detailTask, status)}
+          onToggleSubtask={(item) => handleToggleSubtask(detailTask, item)}
+          onAssign={(day) => patchExtras(detailTask.id, { due_date: day })}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirm)}
+        tone={confirm?.kind === 'delete' ? 'berry' : 'sun'}
+        title={confirm?.kind === 'delete' ? '要撕掉这张便利贴吗？' : '大项目搞定啦！'}
+        body={
+          confirm?.kind === 'delete'
+            ? `「${confirm?.task?.name || ''}」删除后找不回来。`
+            : '准备开启你的专属盲盒！'
+        }
+        confirmLabel={confirm?.kind === 'delete' ? '删除' : '开盲盒'}
+        cancelLabel={confirm?.kind === 'delete' ? '算了' : '再等等'}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => {
+          if (!confirm) return
+          if (confirm.kind === 'delete') handleDelete(confirm.task)
+          else finish(confirm.task)
+        }}
+      />
+
+      <GachaModal
+        open={gacha.open}
+        result={gacha.result}
+        onClose={() => setGacha({ open: false, result: null })}
+      />
+
       <Toast text={flash} />
     </>
   )
