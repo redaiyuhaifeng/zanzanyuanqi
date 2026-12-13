@@ -15,6 +15,7 @@ import {
   weekSeries,
 } from '../lib/stats'
 import { TOTAL_CARDS } from '../data/cards'
+import { backgroundUrl } from '../lib/assets'
 
 export default function Stats() {
   const { profile, user, refreshProfile } = useAuth()
@@ -102,7 +103,22 @@ export default function Stats() {
   ]
 
   return (
-    <div className="animate-rise space-y-6">
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
+        style={{
+          right: 'var(--lock-gutter, 0px)',
+          backgroundImage: `url(${backgroundUrl('我的.jpg')})`,
+        }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-gradient-to-b from-cream/65 via-cream/60 to-cream/75"
+        style={{ right: 'var(--lock-gutter, 0px)' }}
+      />
+
+      <div className="animate-rise space-y-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">我的</h1>
         <p className="mt-1 text-sm text-ink-soft">
@@ -197,6 +213,7 @@ export default function Stats() {
           <li>· 已收集 {owned} / {TOTAL_CARDS} 张，重复的卡不会重复计数。</li>
         </ul>
       </section>
-    </div>
+      </div>
+    </>
   )
 }

@@ -4,6 +4,7 @@ import CardFace from '../components/CardFace'
 import { useAuth } from '../context/AuthContext'
 import { listGachaRecords } from '../lib/api'
 import { getCard } from '../data/cards'
+import { backgroundUrl } from '../lib/assets'
 
 export default function Hut() {
   const { profile } = useAuth()
@@ -34,7 +35,22 @@ export default function Hut() {
   }, [load])
 
   return (
-    <div className="animate-rise space-y-6">
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
+        style={{
+          right: 'var(--lock-gutter, 0px)',
+          backgroundImage: `url(${backgroundUrl('小屋.jpg')})`,
+        }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-gradient-to-b from-cream/65 via-cream/60 to-cream/75"
+        style={{ right: 'var(--lock-gutter, 0px)' }}
+      />
+
+      <div className="animate-rise space-y-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">元气小屋</h1>
         <p className="mt-1 text-sm text-ink-soft">
@@ -104,6 +120,7 @@ export default function Hut() {
           </>
         )}
       </section>
-    </div>
+      </div>
+    </>
   )
 }

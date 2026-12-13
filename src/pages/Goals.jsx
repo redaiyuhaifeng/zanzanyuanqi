@@ -496,7 +496,7 @@ export default function Goals() {
         className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
         style={{
           right: 'var(--lock-gutter, 0px)',
-          backgroundImage: `url(${backgroundUrl('今日.jpg')})`,
+          backgroundImage: `url(${backgroundUrl('待办.jpg')})`,
         }}
       />
       <div

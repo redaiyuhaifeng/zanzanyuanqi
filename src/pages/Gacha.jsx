@@ -7,6 +7,7 @@ import { listGachaRecords, spendEnergyForGacha, useRareTicket } from '../lib/api
 import { ENERGY_THRESHOLD, PITY_EVERY } from '../lib/constants'
 import { drawsUntilPity } from '../lib/gacha'
 import { getCard } from '../data/cards'
+import { backgroundUrl } from '../lib/assets'
 
 export default function Gacha() {
   const { user, profile, refreshProfile } = useAuth()
@@ -57,7 +58,22 @@ export default function Gacha() {
   }
 
   return (
-    <div className="animate-rise space-y-6">
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
+        style={{
+          right: 'var(--lock-gutter, 0px)',
+          backgroundImage: `url(${backgroundUrl('盲盒.jpg')})`,
+        }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-gradient-to-b from-cream/65 via-cream/60 to-cream/75"
+        style={{ right: 'var(--lock-gutter, 0px)' }}
+      />
+
+      <div className="animate-rise space-y-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">盲盒</h1>
         <p className="mt-1 text-sm text-ink-soft">
@@ -148,6 +164,7 @@ export default function Gacha() {
         onClose={() => setGacha({ open: false, result: null })}
       />
       <Toast text={flash} />
-    </div>
+      </div>
+    </>
   )
 }
