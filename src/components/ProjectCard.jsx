@@ -3,8 +3,9 @@ import { dueLabel } from '../lib/board'
 import { daysUntil } from '../lib/dates'
 
 export default function ProjectCard({ project, steps, onOpen }) {
-  const total = steps.length
-  const doneCount = steps.filter((step) => step.done).length
+  const leaves = steps.filter((step) => (step.depth || 0) === 2)
+  const total = leaves.length
+  const doneCount = leaves.filter((step) => step.done).length
   const percent = total ? Math.round((doneCount / total) * 100) : 0
   const box = BOX_TYPES[project.box_type] || BOX_TYPES.card
   const duration = durationOf(project.duration)

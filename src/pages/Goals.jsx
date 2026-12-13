@@ -26,11 +26,14 @@ import {
   listRoutineLogs,
   listRoutines,
   settleProject,
+  syncProjectParents,
+  updateProjectStepOrder,
   updateRoutine,
 } from '../lib/api'
 import { PROJECT_LIMIT, ROUTINE_LIMIT } from '../lib/constants'
 import { backgroundUrl } from '../lib/assets'
 import { toKey } from '../lib/checkin'
+import { hasChildlessTask } from '../lib/wbs'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -240,11 +243,29 @@ export default function Goals() {
     }
   }
 
-  async function handleAddStep(project, name) {
+  // 按位置插入：任务插在阶段末尾，子任务插在任务末尾，再整组重排 sort_order
+  async function insertStep(project, anchorId, name, depth) {
     if (!user || !project) return
+
     setBusyId(project.id)
     try {
-      await addProjectStep(user.id, project.id, name, stepsOf(project.id).length, 1)
+      const ordered = stepsOf(project.id)
+      const anchorIndex = ordered.findIndex((item) => item.id === anchorId)
+      const anchorDepth = depth === 1 ? 0 : 1
+
+      let insertAt = ordered.length
+      if (anchorIndex >= 0) {
+        let cursor = anchorIndex + 1
+        while (cursor < ordered.length && (ordered[cursor].depth || 0) > anchorDepth) cursor += 1
+        insertAt = cursor
+      }
+
+      const created = await addProjectStep(user.id, project.id, name, 9999, depth)
+      const ids = ordered.map((item) => item.id)
+      ids.splice(insertAt, 0, created.id)
+
+      await updateProjectStepOrder(ids)
+      await syncProjectParents(project.id)
       await refresh()
     } catch (err) {
       setFlash(err.message)
@@ -256,7 +277,23 @@ export default function Goals() {
   async function handleDeleteStep(step) {
     setBusyId(step.id)
     try {
-      await deleteProjectStep(step.id)
+      const ordered = stepsOf(step.project_id)
+      const index = ordered.findIndex((item) => item.id === step.id)
+
+      if (index >= 0) {
+        // 删任务时把它的子任务一起删，删阶段时删整组
+        const depth = step.depth || 0
+        let end = index + 1
+        while (end < ordered.length && (ordered[end].depth || 0) > depth) end += 1
+
+        for (const item of ordered.slice(index, end)) {
+          await deleteProjectStep(item.id)
+        }
+      } else {
+        await deleteProjectStep(step.id)
+      }
+
+      await syncProjectParents(step.project_id)
       await refresh()
     } catch (err) {
       setFlash(err.message)
@@ -272,8 +309,15 @@ export default function Goals() {
       const { energyGained } = await completeProjectStep(user.id, step)
       if (energyGained > 0) setFlash('元气 +1')
 
-      const remaining = stepsOf(project.id).filter((item) => !item.done && item.id !== step.id).length
-      if (remaining === 0) setSettle({ open: true, project })
+      // 本地先把这个叶子当作已完成，判断是不是全部收尾
+      const after = stepsOf(project.id).map((item) =>
+        item.id === step.id ? { ...item, done: true } : item,
+      )
+      const remainingLeaves = after.filter((item) => (item.depth || 0) === 2 && !item.done).length
+
+      if (remainingLeaves === 0 && !hasChildlessTask(after)) {
+        setSettle({ open: true, project })
+      }
 
       await refresh()
       await refreshProfile()
@@ -638,7 +682,8 @@ export default function Goals() {
         steps={detail ? stepsOf(detail.id) : []}
         busy={Boolean(busyId)}
         onClose={() => setDetail(null)}
-        onAddStep={(name) => handleAddStep(detail, name)}
+        onAddTask={(phaseId, name) => insertStep(detail, phaseId, name, 1)}
+        onAddSubtask={(taskId, name) => insertStep(detail, taskId, name, 2)}
         onToggleStep={(step) => handleToggleStep(detail, step)}
         onDeleteStep={handleDeleteStep}
         onSettle={() => setSettle({ open: true, project: detail })}

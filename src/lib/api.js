@@ -639,6 +639,87 @@ export async function listProjectSteps() {
   return data ?? []
 }
 
+export async function listProjectStepsOf(projectId) {
+  const { data, error } = await supabase
+    .from('project_steps')
+    .select('*')
+    .eq('project_id', projectId)
+    .order('sort_order', { ascending: true })
+
+  if (error) throw error
+  return data ?? []
+}
+
+// 子任务顺序重排：只在「按位置插入」后调用，把整组的 sort_order 重新写成 0..n
+export async function updateProjectStepOrder(orderedIds) {
+  const results = await Promise.all(
+    orderedIds.map((id, index) =>
+      supabase.from('project_steps').update({ sort_order: index }).eq('id', id),
+    ),
+  )
+
+  const failed = results.find((result) => result.error)
+  if (failed) throw failed.error
+}
+
+// 父级联动：第三层全勾 → 第二层自动打勾；第二层全勾 → 第一层自动打勾。
+// 父级打勾不给元气，元气只在第三层勾选时发。
+export async function syncProjectParents(projectId) {
+  const steps = await listProjectStepsOf(projectId)
+  const updates = []
+
+  let i = 0
+  while (i < steps.length) {
+    if (steps[i].depth !== 0) {
+      i += 1
+      continue
+    }
+
+    const phase = steps[i]
+    const tasks = []
+    let j = i + 1
+
+    while (j < steps.length && steps[j].depth !== 0) {
+      if (steps[j].depth === 1) {
+        const task = steps[j]
+        const leaves = []
+        let k = j + 1
+
+        while (k < steps.length && steps[k].depth > 1) {
+          leaves.push(steps[k])
+          k += 1
+        }
+
+        tasks.push({ task, leaves })
+        j = k
+      } else {
+        j += 1
+      }
+    }
+
+    tasks.forEach(({ task, leaves }) => {
+      const done = leaves.length > 0 && leaves.every((leaf) => leaf.done)
+      if (Boolean(task.done) !== done) updates.push({ id: task.id, done })
+    })
+
+    const phaseDone = tasks.length > 0 && tasks.every(({ leaves }) => leaves.length > 0 && leaves.every((leaf) => leaf.done))
+    if (Boolean(phase.done) !== phaseDone) updates.push({ id: phase.id, done: phaseDone })
+
+    i = j
+  }
+
+  const results = await Promise.all(
+    updates.map((item) =>
+      supabase.from('project_steps').update({ done: item.done }).eq('id', item.id),
+    ),
+  )
+
+  const failed = results.find((result) => result.error)
+  if (failed) throw failed.error
+
+  return updates.length
+}
+
 export async function addProjectStep(userId, projectId, name, sortOrder = 0, depth = 0) {
   const { data, error } = await supabase
     .from('project_steps')
@@ -695,6 +776,7 @@ export async function completeProjectStep(userId, step) {
   if (!updated || updated.length === 0) return { energyGained: 0 }
 
   await awardEnergy(userId, PROJECT_STEP_ENERGY, 'reward', step.name)
+  await syncProjectParents(step.project_id)
   return { energyGained: PROJECT_STEP_ENERGY }
 }
 
@@ -722,13 +804,13 @@ export async function settleProject(userId, project, { note, image }) {
   return result
 }
 
-// AI 拆解：只发名称与一句话描述，云端只负责拆 WBS（失败时由页面回退到本地引擎）
-export async function suggestProjectWbs(name, description) {
+// AI 拆解：只把用户写的 prompt 发上去；返回 { ok: true, steps } 或 { ok: false, reason }
+export async function suggestProjectWbs(prompt) {
   const { data, error } = await supabase.functions.invoke('wbs-suggest', {
-    body: { name, description },
+    body: { prompt },
   })
 
   if (error) throw error
-  if (!data?.steps?.length) throw new Error(data?.error || 'AI 没给出结果')
-  return data.steps
+  if (!data) throw new Error('AI 没给出结果')
+  return data
 }

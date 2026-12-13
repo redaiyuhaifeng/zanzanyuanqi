@@ -173,27 +173,54 @@ function clip(text, max = 60) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
 }
 
-// 返回按顺序排列的 [{ depth, name }]，depth 0 阶段 / 1 动作 / 2 验收
-export function suggestWbs(name, description = '') {
-  const template = pickTemplate(`${name} ${description}`)
-  const ctx = description.trim()
+// 返回按顺序排列的 [{ depth, name }]：0 阶段 / 1 任务 / 2 子任务（最小一步）
+export function suggestWbs(name, prompt = '') {
+  const template = pickTemplate(`${name} ${prompt}`)
+  const ctx = prompt.trim()
   const shortCtx = ctx.length > 16 ? `${ctx.slice(0, 16)}…` : ctx
 
   const steps = []
 
   template.phases.forEach((phase, index) => {
+    const tasks = [...phase.tasks]
+    if (index === 0 && shortCtx) {
+      tasks.unshift(`围绕「${shortCtx}」先写清楚要交付什么`)
+    }
+
     steps.push({ depth: 0, name: clip(`阶段${'一二三'[index]} · ${phase.title}`) })
 
-    phase.tasks.forEach((task, taskIndex) => {
-      // 用户写了描述，就把描述塞进第一阶段的第一条动作里，让拆解贴着真实内容
-      if (index === 0 && taskIndex === 0 && shortCtx) {
-        steps.push({ depth: 1, name: clip(`围绕「${shortCtx}」先写 3 条验收标准`) })
-      }
+    tasks.forEach((task) => {
+      const shortTask = task.length > 18 ? `${task.slice(0, 18)}…` : task
       steps.push({ depth: 1, name: clip(task) })
+      steps.push({ depth: 2, name: clip(`拆出「${shortTask}」最小的一步，先做掉`) })
+      steps.push({ depth: 2, name: clip(`完成「${shortTask}」并自己检查一遍`) })
     })
-
-    steps.push({ depth: 2, name: clip(`验收：${phase.check}`) })
   })
 
   return steps
+}
+
+// 有没有「一个子任务都没有」的第二层任务（这种结构不能提交/结算）
+export function hasChildlessTask(list) {
+  let task = null
+  let leafCount = 0
+
+  const check = () => task !== null && leafCount === 0
+
+  for (const item of list) {
+    const depth = item.depth || 0
+    if (depth === 0) {
+      if (check()) return true
+      task = null
+      leafCount = 0
+    } else if (depth === 1) {
+      if (check()) return true
+      task = item
+      leafCount = 0
+    } else if (depth === 2 && task) {
+      leafCount += 1
+    }
+  }
+
+  return check()
 }

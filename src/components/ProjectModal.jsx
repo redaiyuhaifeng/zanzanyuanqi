@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BOX_TYPES, PROJECT_DURATIONS, boxTypeOfDays, durationOf } from '../lib/constants'
 import { addDaysKey, daysUntil } from '../lib/dates'
 import { suggestProjectWbs } from '../lib/api'
-import { suggestWbs } from '../lib/wbs'
+import { suggestWbs, hasChildlessTask } from '../lib/wbs'
 
 // 很淡的纸张底纹：两团暖色晕染 + 发丝级的横线
 const PAPER = {
@@ -20,18 +20,31 @@ const nextKey = () => {
   return `step-${Date.now()}-${seed}`
 }
 
-const DEPTH_MARK = { 0: '▸', 1: '·', 2: '✓' }
+const DEPTH_MARK = { 0: '▸', 1: '•', 2: '·' }
+
+// 删某一层时，把它下面的子节点一起删掉
+function removeWithChildren(list, key) {
+  const index = list.findIndex((item) => item.key === key)
+  if (index < 0) return list
+
+  const depth = list[index].depth
+  let end = index + 1
+  while (end < list.length && list[end].depth > depth) end += 1
+
+  return [...list.slice(0, index), ...list.slice(end)]
+}
 
 export default function ProjectModal({ open, busy, activeCount, limit, onClose, onSubmit }) {
   const [name, setName] = useState('')
   const [duration, setDuration] = useState('week')
   const [due, setDue] = useState(addDaysKey(7))
-  const [desc, setDesc] = useState('')
+  const [prompt, setPrompt] = useState('')
   const [steps, setSteps] = useState([])
   const [suggestion, setSuggestion] = useState([])
   const [stepInput, setStepInput] = useState('')
   const [aiLoading, setAiLoading] = useState(false)
   const [sourceNote, setSourceNote] = useState('')
+  const [notice, setNotice] = useState('')
   // 防连点：同一时刻只允许一次 AI 请求，避免重复花钱
   const aiGuard = useRef(false)
 
@@ -40,12 +53,13 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
     setName('')
     setDuration('week')
     setDue(addDaysKey(7))
-    setDesc('')
+    setPrompt('')
     setSteps([])
     setSuggestion([])
     setStepInput('')
     setAiLoading(false)
     setSourceNote('')
+    setNotice('')
   }, [open])
 
   if (!open) return null
@@ -62,17 +76,33 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
       ? '选一个截止日期'
       : filledSteps.length === 0
         ? '至少拆出一步，项目才有起点'
-        : ''
+        : hasChildlessTask(filledSteps)
+          ? '有任务还没有子任务，给它加一条'
+          : ''
   const canSubmit = !missing && !busy && !full
 
-  function addStep(name, depth) {
-    const trimmed = name.trim()
-    if (!trimmed) return
-    setSteps((prev) => [...prev, { key: nextKey(), name: trimmed, depth }])
-  }
-
   function handleManualAdd() {
-    addStep(stepInput, 1)
+    const trimmed = stepInput.trim()
+    if (!trimmed) return
+
+    // 默认挂在最后一个任务下面当子任务；一个任务都没有时，就先加一个任务
+    let lastTask = -1
+    steps.forEach((step, index) => {
+      if (step.depth === 1) lastTask = index
+    })
+
+    if (lastTask < 0) {
+      setSteps((prev) => [...prev, { key: nextKey(), name: trimmed, depth: 1 }])
+    } else {
+      let end = lastTask + 1
+      while (end < steps.length && steps[end].depth > 1) end += 1
+      setSteps((prev) => [
+        ...prev.slice(0, end),
+        { key: nextKey(), name: trimmed, depth: 2 },
+        ...prev.slice(end),
+      ])
+    }
+
     setStepInput('')
   }
 
@@ -83,23 +113,40 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
   // 只调一次 AI：拿回 JSON 后先放进预览，同步时不再请求
   async function handleSuggest() {
     if (aiGuard.current) return
+
+    const text = prompt.trim()
+    if (text.length < 4) {
+      setNotice('再多写一点：要交付什么、给谁看、大概多长时间。')
+      return
+    }
+
     aiGuard.current = true
     setAiLoading(true)
     setSourceNote('')
 
-    const projectName = name.trim() || '这个项目'
-
     try {
       const result = await Promise.race([
-        suggestProjectWbs(projectName, desc),
+        suggestProjectWbs(text),
         new Promise((_, reject) => {
           setTimeout(() => reject(new Error('AI 超时')), 15000)
         }),
       ])
-      setSuggestion(result.map((item) => ({ key: nextKey(), name: item.name, depth: item.depth })))
+
+      if (result?.ok === false) {
+        // AI 明确说拆不了：弹窗，让用户改 prompt 再试，不浪费一次本地兜底
+        setNotice(result.reason || '这段描述还拆不开，再多写一点。')
+        setSuggestion([])
+        return
+      }
+
+      if (!Array.isArray(result?.steps) || result.steps.length === 0) {
+        throw new Error('AI 没给出结果')
+      }
+
+      setSuggestion(result.steps.map((item) => ({ key: nextKey(), name: item.name, depth: item.depth })))
       setSourceNote('AI 拆好了 · 点 ✕ 删掉不合适的，再一键同步')
     } catch (err) {
-      const fallback = suggestWbs(projectName, desc)
+      const fallback = suggestWbs(name.trim() || '这个项目', text)
       setSuggestion(
         fallback.map((item) => ({ key: nextKey(), name: item.name, depth: item.depth })),
       )
@@ -258,20 +305,16 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
           </div>
         </div>
 
-        {/* 第一步：WBS 前置拆解 */}
+        {/* 项目拆分 */}
         <div className="mt-7">
-          <p className="text-sm tracking-[0.24em] text-ink-soft">第一步</p>
-          <h3 className="mt-0.5 text-xl font-semibold">把项目拆开（WBS）</h3>
-          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-            用一句话说说最后要交出什么，小元帮你拆成三层：阶段 → 动作 → 验收。
-          </p>
+          <h3 className="text-xl font-semibold">项目拆分</h3>
 
           <textarea
-            value={desc}
-            onChange={(event) => setDesc(event.target.value)}
-            rows={2}
-            maxLength={200}
-            placeholder="比如：月底前写完一篇能投稿的课程论文"
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            rows={3}
+            maxLength={500}
+            placeholder="写下你要做的事，越具体越好。比如：月底前写完一篇能投稿的课程论文，要收 30 份问卷、做数据分析。"
             className="mt-2 w-full resize-none border-0 border-b border-line bg-transparent px-1 pb-2 pt-1 text-base leading-relaxed outline-none transition placeholder:text-ink-soft/60 focus:border-sun"
           />
 
@@ -285,7 +328,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
               {aiLoading ? '小元正在拆…' : '✨ 小元帮我拆'}
             </button>
             <span className="text-sm text-ink-soft">
-              只把项目名称和这句话发给 AI，用来拆 WBS；每次约 0.001 元
+              只把这段描述发给 AI 用来拆解，每次约 0.0015 元
             </span>
           </div>
 
@@ -295,9 +338,9 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
             <div className="animate-fade mt-3 rounded-[16px] bg-white/70 p-3 ring-1 ring-line">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm text-ink-soft">
-                  拆好了，共 {suggestion.length} 步（阶段 {suggestion.filter((s) => s.depth === 0).length}{' '}
-                  · 动作 {suggestion.filter((s) => s.depth === 1).length} · 验收{' '}
-                  {suggestion.filter((s) => s.depth === 2).length}）
+                  拆好了：阶段 {suggestion.filter((s) => s.depth === 0).length} · 任务{' '}
+                  {suggestion.filter((s) => s.depth === 1).length} · 子任务{' '}
+                  {suggestion.filter((s) => s.depth === 2).length}
                 </p>
                 <button
                   type="button"
@@ -310,7 +353,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                 </button>
               </div>
 
-              <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto pr-1">
+              <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto pr-1">
                 {suggestion.map((item) => (
                   <li
                     key={item.key}
@@ -329,9 +372,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                     <span className="min-w-0 flex-1">{item.name}</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        setSuggestion((prev) => prev.filter((entry) => entry.key !== item.key))
-                      }
+                      onClick={() => setSuggestion((prev) => removeWithChildren(prev, item.key))}
                       aria-label="删掉这一步"
                       className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
                     >
@@ -350,6 +391,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
             <p className="text-sm tracking-wider text-ink-soft">
               你的清单 <span className="normal-case tracking-normal">（点字就能改）</span>
             </p>
+            <p className="mt-0.5 text-xs text-ink-soft">只有最里层的子任务能勾选，上层会自动打勾。</p>
 
             {steps.length > 0 ? (
               <ul className="mt-1.5 space-y-1">
@@ -373,7 +415,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                     />
                     <button
                       type="button"
-                      onClick={() => setSteps((prev) => prev.filter((item) => item.key !== step.key))}
+                      onClick={() => setSteps((prev) => removeWithChildren(prev, step.key))}
                       aria-label="删掉这一步"
                       className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
                     >
@@ -384,7 +426,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
               </ul>
             ) : (
               <p className="mt-1.5 rounded-xl bg-[#fbf3e6] px-3.5 py-2.5 text-sm leading-relaxed text-[#7a6450]">
-                还没拆。点「小元帮我拆」让 AI 拆三层，或者自己加一步。
+                还没拆。写好上面的描述点「小元帮我拆」，也可以自己加。
               </p>
             )}
 
@@ -399,7 +441,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
                   }
                 }}
                 maxLength={60}
-                placeholder="自己加一步，回车就加上"
+                placeholder="自己加一条子任务，回车就加上"
                 className={`${LINE_INPUT} flex-1 text-base`}
               />
               <button
@@ -444,6 +486,35 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
           </div>
         </div>
       </form>
+
+      {notice && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          onClick={(event) => {
+            event.stopPropagation()
+            setNotice('')
+          }}
+          className="fixed inset-0 z-[75] grid place-items-center bg-ink/35 px-5"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="animate-pop w-full max-w-sm rounded-[22px] bg-[#fffdf7] p-6 text-center shadow-xl ring-1 ring-white/70"
+          >
+            <p className="text-3xl">🌱</p>
+            <p className="mt-2 text-lg font-semibold">小元这次拆不动</p>
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">{notice}</p>
+            <p className="mt-1 text-sm text-ink-soft">改一改上面那段描述，再点「小元帮我拆」。</p>
+            <button
+              type="button"
+              onClick={() => setNotice('')}
+              className="mt-5 w-full rounded-xl bg-sun py-2.5 text-base font-medium text-white transition hover:brightness-[1.03]"
+            >
+              知道了
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
