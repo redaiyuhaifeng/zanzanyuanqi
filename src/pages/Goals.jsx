@@ -1,316 +1,263 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useAuth } from '../context/AuthContext'
-import {
-  createGoal,
-  createTask,
-  deleteGoal,
-  deleteTask,
-  listGoals,
-  listTasks,
-} from '../lib/api'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import TaskNote from '../components/TaskNote'
+import TaskDrawer from '../components/TaskDrawer'
+import Toast from '../components/Toast'
+import { listGoals, listTasks } from '../lib/api'
 import { TASK_TYPES, getType } from '../lib/constants'
+import { backgroundUrl } from '../lib/assets'
 
-const BADGE = {
-  light: 'bg-mint/15 text-mint',
-  medium: 'bg-sun-soft text-ink',
-  heavy: 'bg-berry/10 text-berry',
+// 新建的待办先存在浏览器本地，接数据库前不会丢，但换设备看不到
+const LOCAL_KEY = 'yuanqi.board.tasks.v1'
+
+const todayLabel = new Date().toLocaleDateString('zh-CN', {
+  month: 'long',
+  day: 'numeric',
+  weekday: 'long',
+})
+
+function startOfToday() {
+  const date = new Date()
+  date.setHours(0, 0, 0, 0)
+  return date
 }
 
-function GoalCard({ goal, tasks, onAddTask, onDeleteTask, onDeleteGoal }) {
-  const [name, setName] = useState('')
-  const [type, setType] = useState('light')
-  const [energy, setEnergy] = useState(getType('light').energy)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  const meta = getType(goal.type)
-  const doneCount = tasks.filter((task) => task.is_done).length
-
-  function changeType(nextType) {
-    setType(nextType)
-    setEnergy(getType(nextType).energy)
+function loadLocalTasks() {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY)
+    const list = JSON.parse(raw)
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
   }
+}
 
-  async function submit(event) {
-    event.preventDefault()
-    if (!name.trim()) return
-    setBusy(true)
-    setError('')
-    try {
-      await onAddTask(goal.id, {
-        name: name.trim(),
-        type,
-        energyValue: Number(energy) || 0,
-      })
-      setName('')
-      changeType('light')
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
+// 旧事件没有这些字段，先给一个默认值，等下一步能编辑了再改
+function normalize(task) {
+  return {
+    category: 'other',
+    urgency: 'mid',
+    note: '',
+    assignee: '',
+    deliverable: '',
+    ...task,
+    subtasks: Array.isArray(task.subtasks) ? task.subtasks : [],
   }
+}
 
+function Lane({ title, hint, count, children }) {
   return (
-    <section className="rounded-3xl border border-line bg-white p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="truncate text-base font-semibold">{goal.title}</h2>
-            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${BADGE[goal.type]}`}>
-              {meta.label}
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-ink-soft">
-            {tasks.length === 0
-              ? '还没有事件，从最小的一步开始拆'
-              : `已拆 ${tasks.length} 个事件 · 完成 ${doneCount} 个`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            if (window.confirm(`删除目标「${goal.title}」？它下面的事件会一起删除。`)) {
-              onDeleteGoal(goal.id)
-            }
-          }}
-          className="shrink-0 rounded-full px-3 py-1 text-xs text-ink-soft hover:bg-cream hover:text-berry"
-        >
-          删除
-        </button>
-      </div>
-
-      <ul className="mt-4 space-y-2">
-        {tasks.map((task) => {
-          const taskMeta = getType(task.type)
-          return (
-            <li
-              key={task.id}
-              className="flex items-center gap-3 rounded-2xl bg-cream/60 px-3 py-2"
-            >
-              <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${BADGE[task.type]}`}>
-                {taskMeta.label}
-              </span>
-              <span
-                className={[
-                  'min-w-0 flex-1 truncate text-sm',
-                  task.is_done ? 'text-ink-soft line-through' : 'text-ink',
-                ].join(' ')}
-              >
-                {task.name}
-              </span>
-              <span className="shrink-0 text-xs tabular-nums text-ink-soft">
-                {task.type === 'heavy' ? '开盒' : `+${task.energy_value}`}
-              </span>
-              <button
-                type="button"
-                onClick={() => onDeleteTask(task.id)}
-                className="shrink-0 rounded-full px-2 text-xs text-line hover:text-berry"
-                aria-label="删除事件"
-              >
-                ✕
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-
-      <form onSubmit={submit} className="mt-4 flex flex-wrap items-center gap-2">
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="加一个具体事件，例如：背 20 个单词"
-          className="min-w-[12rem] flex-1 rounded-xl border border-line bg-white px-3 py-2 text-sm outline-none focus:border-sun"
-        />
-        <select
-          value={type}
-          onChange={(event) => changeType(event.target.value)}
-          className="rounded-xl border border-line bg-white px-2 py-2 text-sm text-ink outline-none focus:border-sun"
-        >
-          {TASK_TYPES.map((item) => (
-            <option key={item.key} value={item.key}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-        <input
-          type="number"
-          min={0}
-          max={10}
-          value={energy}
-          onChange={(event) => setEnergy(event.target.value)}
-          className="w-16 rounded-xl border border-line bg-white px-2 py-2 text-center text-sm tabular-nums outline-none focus:border-sun"
-          aria-label="元气值"
-        />
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-xl bg-ink px-4 py-2 text-sm text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-        >
-          {busy ? '加…' : '添加'}
-        </button>
-      </form>
-
-      <p className="mt-2 text-xs text-ink-soft">
-        {type === 'heavy'
-          ? '重事件完成会立刻开一个盲盒，不占元气。'
-          : getType(type).hint}
-      </p>
-      {error && <p className="mt-2 text-xs text-berry">{error}</p>}
+    <section className="rounded-[18px] border border-dashed border-[#e7d7c2] bg-[#fffdf7]/70 p-3.5 backdrop-blur-[2px]">
+      <header className="flex items-center justify-between px-1">
+        <h2 className="text-sm font-medium">
+          {title}
+          <span className="ml-1.5 text-[11px] tabular-nums text-ink-soft">{count}</span>
+        </h2>
+        <span className="text-[11px] text-ink-soft">{hint}</span>
+      </header>
+      <div className="mt-3 space-y-4">{children}</div>
     </section>
   )
 }
 
 export default function Goals() {
-  const { user } = useAuth()
   const [goals, setGoals] = useState([])
-  const [tasks, setTasks] = useState([])
+  const [dbTasks, setDbTasks] = useState([])
+  const [localTasks, setLocalTasks] = useState(loadLocalTasks)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [flash, setFlash] = useState('')
 
-  const [showForm, setShowForm] = useState(false)
-  const [title, setTitle] = useState('')
-  const [type, setType] = useState('light')
-  const [creating, setCreating] = useState(false)
-
-  const refresh = useCallback(async () => {
-    const [nextGoals, nextTasks] = await Promise.all([listGoals(), listTasks()])
-    setGoals(nextGoals)
-    setTasks(nextTasks)
+  useEffect(() => {
+    let alive = true
+    Promise.all([listGoals(), listTasks()])
+      .then(([nextGoals, nextTasks]) => {
+        if (!alive) return
+        setGoals(nextGoals)
+        setDbTasks(nextTasks.map(normalize))
+      })
+      .catch((err) => alive && setError(err.message))
+      .finally(() => alive && setLoading(false))
+    return () => {
+      alive = false
+    }
   }, [])
 
   useEffect(() => {
-    refresh()
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
-  }, [refresh])
-
-  async function handleCreateGoal(event) {
-    event.preventDefault()
-    if (!title.trim() || !user) return
-    setCreating(true)
-    setError('')
     try {
-      await createGoal(user.id, { title: title.trim(), type })
-      setTitle('')
-      setType('light')
-      setShowForm(false)
-      await refresh()
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setCreating(false)
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(localTasks))
+    } catch {
+      // 浏览器禁用本地存储时，页面照样能用，只是刷新后不保留
     }
-  }
+  }, [localTasks])
 
-  async function handleAddTask(goalId, payload) {
-    if (!user) return
-    await createTask(user.id, { goalId, ...payload })
-    await refresh()
-  }
+  useEffect(() => {
+    if (!flash) return undefined
+    const timer = setTimeout(() => setFlash(''), 2200)
+    return () => clearTimeout(timer)
+  }, [flash])
 
-  async function handleDeleteTask(taskId) {
-    await deleteTask(taskId).catch((err) => setError(err.message))
-    await refresh()
-  }
+  const tasks = useMemo(() => [...localTasks, ...dbTasks], [localTasks, dbTasks])
 
-  async function handleDeleteGoal(goalId) {
-    await deleteGoal(goalId).catch((err) => setError(err.message))
-    await refresh()
+  const goalTitle = (goalId) => goals.find((goal) => goal.id === goalId)?.title || ''
+  const pending = tasks.filter((task) => !task.is_done)
+  const done = tasks.filter((task) => task.is_done)
+  const doneToday = done.filter(
+    (task) => task.done_at && new Date(task.done_at) >= startOfToday(),
+  ).length
+  const heavyPending = pending.filter((task) => task.type === 'heavy').length
+
+  const energyLine = TASK_TYPES.map((item) =>
+    item.key === 'heavy' ? `${item.label}完成即开盒` : `${item.label} +${item.energy}`,
+  ).join(' · ')
+
+  function handleCreate(payload) {
+    const task = normalize({
+      id: `local-${Date.now()}`,
+      user_id: null,
+      goal_id: null,
+      name: payload.name,
+      type: payload.type,
+      energy_value: getType(payload.type).energy,
+      is_done: false,
+      done_at: null,
+      created_at: new Date().toISOString(),
+      category: payload.category,
+      urgency: payload.urgency,
+      note: payload.note,
+      assignee: payload.assignee,
+      deliverable: payload.deliverable,
+      subtasks: payload.subtasks,
+    })
+
+    setLocalTasks((prev) => [task, ...prev])
+    setDrawerOpen(false)
+    setFlash('贴好了，先做第一步吧')
   }
 
   return (
-    <div className="animate-rise space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+    <>
+      {/* 背景层：整屏铺开，必须在 animate-rise 容器外，否则 fixed 会跟着容器定位 */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
+        style={{
+          right: 'var(--lock-gutter, 0px)',
+          backgroundImage: `url(${backgroundUrl('今日.jpg')})`,
+        }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-gradient-to-b from-cream/70 via-cream/62 to-cream/78"
+        style={{ right: 'var(--lock-gutter, 0px)' }}
+      />
+
+      <header className="animate-rise flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">目标</h1>
-          <p className="mt-1 text-sm text-ink-soft">
-            大目标拆小，小事件攒元气。重事件一完成，当场开盒。
-          </p>
+          <p className="text-sm text-ink-soft">{todayLabel}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">待办</h1>
+          <p className="mt-1 text-sm text-ink-soft">把大事拆成能动手的小步，一张一张贴上去。</p>
         </div>
         <button
           type="button"
-          onClick={() => setShowForm((open) => !open)}
-          className="rounded-full bg-sun px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+          onClick={() => setDrawerOpen(true)}
+          className="rounded-full bg-sun px-5 py-2.5 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition hover:brightness-[1.03]"
         >
-          {showForm ? '收起' : '新建目标'}
+          ＋ 新建待办
         </button>
       </header>
 
-      {showForm && (
-        <form
-          onSubmit={handleCreateGoal}
-          className="space-y-3 rounded-3xl border border-line bg-white p-6"
-        >
-          <label className="block text-sm text-ink-soft">
-            目标名
-            <input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="例如：这学期把英语捡回来"
-              className="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-sun"
-            />
-          </label>
-          <div>
-            <p className="text-sm text-ink-soft">目标节奏</p>
-            <div className="mt-2 grid gap-2 sm:grid-cols-3">
-              {TASK_TYPES.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setType(item.key)}
-                  className={[
-                    'rounded-xl border px-3 py-2 text-left text-xs transition-colors',
-                    type === item.key
-                      ? 'border-sun bg-sun-soft text-ink'
-                      : 'border-line bg-white text-ink-soft hover:border-sun/60',
-                  ].join(' ')}
-                >
-                  <span className="block text-sm font-medium">{item.label}</span>
-                  <span className="mt-0.5 block">{item.hint}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={creating}
-            className="rounded-xl bg-sun px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            {creating ? '创建中…' : '创建目标'}
-          </button>
-        </form>
-      )}
-
       {error && (
-        <p className="rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
+        <p className="animate-rise mt-4 rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
       )}
 
-      {loading ? (
-        <p className="text-sm text-ink-soft">正在读取你的目标…</p>
-      ) : goals.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-line bg-white/60 p-12 text-center">
-          <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-cream text-xl">
-            🎯
-          </span>
-          <p className="mt-3 text-sm text-ink-soft">
-            还没有目标。点右上角「新建目标」，写一个这学期真正想推进的事。
-          </p>
+      <div className="animate-rise mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+        {/* 左：任务看板 */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Lane title="待办" hint="还没开始" count={pending.length}>
+            {loading ? (
+              <p className="px-1 text-xs text-ink-soft">正在读取…</p>
+            ) : pending.length === 0 ? (
+              <p className="rounded-[10px] bg-white/55 px-3 py-7 text-center text-[11px] leading-relaxed text-ink-soft">
+                还没有待办。点右上角「新建待办」，先贴一张便利贴上去。
+              </p>
+            ) : (
+              pending.map((task) => (
+                <TaskNote key={task.id} task={task} goalTitle={goalTitle(task.goal_id)} />
+              ))
+            )}
+          </Lane>
+
+          <Lane title="已完成" hint="翻过去的一页" count={done.length}>
+            {loading ? (
+              <p className="px-1 text-xs text-ink-soft">正在读取…</p>
+            ) : done.length === 0 ? (
+              <p className="rounded-[10px] bg-white/55 px-3 py-7 text-center text-[11px] leading-relaxed text-ink-soft">
+                还没有完成的事。做完一件，它会挪到这一栏。
+              </p>
+            ) : (
+              done.map((task) => (
+                <TaskNote key={task.id} task={task} goalTitle={goalTitle(task.goal_id)} />
+              ))
+            )}
+          </Lane>
         </div>
-      ) : (
-        <div className="space-y-4">
-          {goals.map((goal) => (
-            <GoalCard
-              key={goal.id}
-              goal={goal}
-              tasks={tasks.filter((task) => task.goal_id === goal.id)}
-              onAddTask={handleAddTask}
-              onDeleteTask={handleDeleteTask}
-              onDeleteGoal={handleDeleteGoal}
-            />
-          ))}
-        </div>
-      )}
-    </div>
+
+        {/* 右：概览与快捷入口 */}
+        <aside className="space-y-4 lg:sticky lg:top-24">
+          <section className="rounded-[20px] bg-[#fffdf7]/88 p-4 shadow-[0_20px_44px_-34px_rgba(122,106,96,0.6)] ring-1 ring-white/70 backdrop-blur-[3px]">
+            <p className="text-[11px] tracking-[0.2em] text-ink-soft">今日概览</p>
+            <dl className="mt-3 grid grid-cols-3 gap-1.5 text-center">
+              <div className="rounded-xl bg-white/70 py-2">
+                <dt className="text-[11px] text-ink-soft">待办</dt>
+                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{pending.length}</dd>
+              </div>
+              <div className="rounded-xl bg-white/70 py-2">
+                <dt className="text-[11px] text-ink-soft">重事件</dt>
+                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{heavyPending}</dd>
+              </div>
+              <div className="rounded-xl bg-white/70 py-2">
+                <dt className="text-[11px] text-ink-soft">今日完成</dt>
+                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{doneToday}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="rounded-[20px] bg-[#fffdf7]/88 p-4 shadow-[0_20px_44px_-34px_rgba(122,106,96,0.6)] ring-1 ring-white/70 backdrop-blur-[3px]">
+            <p className="text-[11px] tracking-[0.2em] text-ink-soft">快速跳转</p>
+            <div className="mt-2 space-y-1.5">
+              <Link
+                to="/todo"
+                className="flex items-center justify-between rounded-xl bg-white/70 px-3 py-2 text-sm transition hover:bg-white"
+              >
+                <span>打开打卡日历</span>
+                <span className="text-ink-soft">→</span>
+              </Link>
+              <Link
+                to="/gacha"
+                className="flex items-center justify-between rounded-xl bg-white/70 px-3 py-2 text-sm transition hover:bg-white"
+              >
+                <span>去开盲盒</span>
+                <span className="text-ink-soft">→</span>
+              </Link>
+            </div>
+          </section>
+
+          <section className="rounded-[20px] border border-dashed border-[#e7d7c2] px-4 py-3 text-[11px] leading-relaxed text-ink-soft">
+            {energyLine}。
+            <br />
+            这里新建的待办先存在这台设备的浏览器里，接上数据库后会跨设备同步；子任务的勾选、编辑和删除在下一步开放。
+          </section>
+        </aside>
+      </div>
+
+      <TaskDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onCreate={handleCreate}
+      />
+      <Toast text={flash} />
+    </>
   )
 }

@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext'
 const items = [
   { to: '/', label: '今日', end: true },
   { to: '/todo', label: '打卡' },
-  { to: '/goals', label: '目标' },
+  { to: '/goals', label: '待办' },
   { to: '/gacha', label: '盲盒' },
   { to: '/collection', label: '图鉴' },
   { to: '/hut', label: '小屋' },
