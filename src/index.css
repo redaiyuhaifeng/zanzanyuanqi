@@ -3,6 +3,8 @@
 @theme {
   --font-sans: "PingFang SC", "Microsoft YaHei", "HarmonyOS Sans SC", system-ui,
     -apple-system, "Segoe UI", sans-serif;
+  --font-energy: "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", "SimSun",
+    "Noto Serif SC", serif;
 
   --color-cream: #fff8f0;
   --color-card: #ffffff;

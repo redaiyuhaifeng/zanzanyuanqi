@@ -7,9 +7,6 @@ export const SHOWROOMS = [
   { key: 'figure', label: '手办展室' },
 ]
 
-// 暂时让所有展品都按「已获得」显示，方便核对美术效果；接真实获得数据后删掉这个开关
-export const PREVIEW_ALL_OWNED = true
-
 export const BADGE_SERIES = {
   key: 'study',
   name: '学习进行中',
@@ -33,6 +30,24 @@ export const FIGURE_SERIES = {
   ],
 }
 
-// 收藏等级：展品总数每满 5 件升一级，Lv.1 起步
-export const LEVEL_STEP = 5
+// 收藏积分：首次获得按品质给分，重复获得减半（向下取整）
+export const COLLECTION_POINTS = {
+  card: { normal: 10, energy: 20 },
+  badge: { normal: 12, energy: 28 },
+  figure: { normal: 50, energy: 50 },
+}
+
+// 每满 100 积分升一级，Lv.1 起步；每升一级奖励 66 元气
+export const LEVEL_POINTS = 100
+export const LEVEL_REWARD_ENERGY = 66
 export const LEVEL_TITLE = '元气收藏家'
+
+export function collectionPoints(itemType, quality = 'normal', isDuplicate = false) {
+  const table = COLLECTION_POINTS[itemType] || {}
+  const base = table[quality] ?? table.normal ?? 0
+  return isDuplicate ? Math.floor(base / 2) : base
+}
+
+export function collectionLevel(points = 0) {
+  return Math.floor(Math.max(0, points) / LEVEL_POINTS) + 1
+}

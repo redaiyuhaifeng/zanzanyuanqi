@@ -38,18 +38,26 @@ export const RARITY_META = {
 export const RARITY_ORDER = ['common', 'rare', 'limited']
 
 // 稀有度先统一按「普通」处理：抽取概率均等，等所有者定好分档再改这里
-const CARD = (id, name, series) => ({ id, name, series, rarity: 'common', imageUrl: '' })
+// 品质：normal 普通 / energy 元气（影响收藏积分与名称样式）
+const CARD = (id, name, series, quality = 'normal') => ({
+  id,
+  name,
+  series,
+  rarity: 'common',
+  quality,
+  imageUrl: '',
+})
 
 export const CARDS = [
   // ---------- 好运占卜 ----------
   CARD('fortune-01', '世界', 'fortune'),
-  CARD('fortune-02', '魔术师', 'fortune'),
+  CARD('fortune-02', '魔术师', 'fortune', 'energy'),
   CARD('fortune-03', '太阳', 'fortune'),
   CARD('fortune-04', '星星', 'fortune'),
   CARD('fortune-05', '月亮', 'fortune'),
 
   // ---------- 小元新世纪 ----------
-  CARD('newworld-01', '万象交界', 'newworld'),
+  CARD('newworld-01', '万象交界', 'newworld', 'energy'),
   CARD('newworld-02', '崩坏降临', 'newworld'),
   CARD('newworld-03', '弑神之矛', 'newworld'),
   CARD('newworld-04', '真理矩阵', 'newworld'),

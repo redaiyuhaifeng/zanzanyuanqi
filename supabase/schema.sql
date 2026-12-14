@@ -367,3 +367,47 @@ alter table public.gacha_records
 
 -- 项目子任务支持三层 WBS：0 阶段 / 1 动作 / 2 验收点
 alter table public.project_steps add column if not exists depth smallint not null default 0;
+
+-- ---------------------------------------------------------------
+-- 9. collection_records：收藏获得记录（积分按记录累加）
+--    每次获得写一条；重复获得也写，points 为减半后的分数
+-- ---------------------------------------------------------------
+create table if not exists public.collection_records (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  item_type text not null check (item_type in ('card', 'badge', 'figure')),
+  item_id text not null,
+  quality text check (quality is null or quality in ('normal', 'energy')),
+  points integer not null check (points > 0),
+  is_duplicate boolean not null default false,
+  source text not null default 'gacha',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists collection_records_user_time_idx
+  on public.collection_records (user_id, created_at desc);
+create index if not exists collection_records_user_item_idx
+  on public.collection_records (user_id, item_type, item_id);
+
+alter table public.collection_records enable row level security;
+
+drop policy if exists collection_records_select_own on public.collection_records;
+create policy collection_records_select_own on public.collection_records
+  for select using (auth.uid() = user_id);
+
+drop policy if exists collection_records_insert_own on public.collection_records;
+create policy collection_records_insert_own on public.collection_records
+  for insert with check (auth.uid() = user_id);
+
+drop policy if exists collection_records_update_own on public.collection_records;
+create policy collection_records_update_own on public.collection_records
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists collection_records_delete_own on public.collection_records;
+create policy collection_records_delete_own on public.collection_records
+  for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.collection_records to authenticated;
+
+-- 收藏等级已结算到哪一级，用来发「每升一级 66 元气」且不重复发
+alter table public.profiles add column if not exists collection_level integer not null default 1;

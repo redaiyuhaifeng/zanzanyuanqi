@@ -120,7 +120,14 @@ export default function ShowroomCard({ card, owned, onOpen }) {
       </div>
 
       <figcaption
-        className={`max-w-full truncate text-[12px] ${owned ? 'text-ink' : 'text-ink-soft/60'}`}
+        className={[
+          'max-w-full truncate',
+          owned
+            ? card.quality === 'energy'
+              ? 'bg-gradient-to-r from-[#e2832f] via-[#f0a83e] to-[#d95c5c] bg-clip-text font-energy text-[14px] font-semibold tracking-[0.04em] text-transparent'
+              : 'text-[12px] text-ink'
+            : 'text-[12px] text-ink-soft/60',
+        ].join(' ')}
       >
         {owned ? card.name : '未获得'}
       </figcaption>

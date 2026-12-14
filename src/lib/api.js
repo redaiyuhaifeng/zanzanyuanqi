@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 import { drawCard } from './gacha'
 import { CHECKIN_ENERGY, ENERGY_THRESHOLD, PROJECT_STEP_ENERGY, ROUTINE_ENERGY, ROUTINE_ENERGY_LIMIT } from './constants'
 import { currentStreak, isoWeekKey, weekDoneCount } from './stats'
+import { collectionLevel, collectionPoints, LEVEL_REWARD_ENERGY } from '../data/collection'
 
 export async function getProfile(userId) {
   const { data, error } = await supabase
@@ -334,9 +335,70 @@ export async function listGachaRecords(limit = null) {
   return data ?? []
 }
 
-// 抽一张卡并入库；source: heavy / energy / ticket
+// 收藏获得记录（积分按记录累加）
+export async function listCollectionRecords() {
+  const { data, error } = await supabase
+    .from('collection_records')
+    .select('*')
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+  return data ?? []
+}
+
+// 记一件展品：首次按品质给分、重复减半；跨过整百积分自动升一级并发 66 元气
+async function recordCollectionItem(userId, { itemType, itemId, quality = 'normal', source = 'gacha' }, previousRecords = null) {
+  const previous = previousRecords ?? (await listCollectionRecords())
+  const isDuplicate = previous.some(
+    (record) => record.item_type === itemType && record.item_id === itemId,
+  )
+  const points = collectionPoints(itemType, quality, isDuplicate)
+
+  const { error: insertError } = await supabase.from('collection_records').insert({
+    user_id: userId,
+    item_type: itemType,
+    item_id: itemId,
+    quality,
+    points,
+    is_duplicate: isDuplicate,
+    source,
+  })
+  if (insertError) throw insertError
+
+  const totalPoints = previous.reduce((sum, record) => sum + (record.points || 0), 0) + points
+  const level = collectionLevel(totalPoints)
+
+  const profile = await getProfile(userId)
+  const settledLevel = profile?.collection_level ?? 1
+  let energyReward = 0
+
+  if (level > settledLevel) {
+    energyReward = (level - settledLevel) * LEVEL_REWARD_ENERGY
+
+    const { error: ledgerError } = await supabase.from('energy_ledger').insert({
+      user_id: userId,
+      delta: energyReward,
+      reason: 'reward',
+      note: `收藏等级升到 Lv.${level}`,
+    })
+    if (ledgerError) throw ledgerError
+
+    const { error: profileError } = await supabase
+      .from('profiles')
+      .update({ energy: (profile?.energy ?? 0) + energyReward, collection_level: level })
+      .eq('id', userId)
+    if (profileError) throw profileError
+  }
+
+  return { points, isDuplicate, totalPoints, level, energyReward }
+}
+
+// 抽一张卡并入库；source: heavy / energy / ticket / project
 export async function openGacha(userId, source = 'energy', { forceRare = false } = {}) {
-  const records = await listGachaRecords()
+  const [records, owned] = await Promise.all([
+    listGachaRecords(),
+    listCollectionRecords(),
+  ])
   const ownedIds = records.map((record) => record.card_id)
 
   const result = drawCard({
@@ -351,9 +413,20 @@ export async function openGacha(userId, source = 'energy', { forceRare = false }
     rarity: result.rarity,
     source,
   })
-
   if (error) throw error
-  return result
+
+  const collection = await recordCollectionItem(
+    userId,
+    {
+      itemType: 'card',
+      itemId: result.card.id,
+      quality: result.card.quality || 'normal',
+      source,
+    },
+    owned,
+  )
+
+  return { ...result, collection }
 }
 
 // 用 10 点元气兑换一次普通开盒

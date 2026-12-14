@@ -9,15 +9,20 @@ import {
   BADGE_SERIES,
   BADGES,
   FIGURE_SERIES,
-  LEVEL_STEP,
+  LEVEL_POINTS,
   LEVEL_TITLE,
-  PREVIEW_ALL_OWNED,
   SHOWROOMS,
 } from '../data/collection'
-import { listGachaRecords } from '../lib/api'
+import { listCollectionRecords } from '../lib/api'
 import { backgroundUrl } from '../lib/assets'
 
-const NONE = new Set()
+function EmptyRoom() {
+  return (
+    <p className="py-12 text-center text-sm text-ink-soft">
+      这里还空着，获得后会出现在这里。
+    </p>
+  )
+}
 
 export default function Showroom() {
   const [records, setRecords] = useState([])
@@ -27,7 +32,7 @@ export default function Showroom() {
   const [flash, setFlash] = useState('')
 
   const load = useCallback(async () => {
-    const next = await listGachaRecords()
+    const next = await listCollectionRecords()
     setRecords(next)
   }, [])
 
@@ -43,26 +48,52 @@ export default function Showroom() {
     return () => clearTimeout(timer)
   }, [flash])
 
-  // 卡牌按开盒记录点亮；PREVIEW_ALL_OWNED 打开时先全部当作已获得，方便核对美术
-  const ownedCards = useMemo(
-    () =>
-      PREVIEW_ALL_OWNED
-        ? new Set(CARDS.map((card) => card.id))
-        : new Set(records.map((record) => record.card_id)),
-    [records],
+  // 已获得 = collection_records 里出现过、且在展品清单里的 id
+  const ownedCards = useMemo(() => {
+    const known = new Set(CARDS.map((card) => card.id))
+    return new Set(
+      records
+        .filter((record) => record.item_type === 'card' && known.has(record.item_id))
+        .map((record) => record.item_id),
+    )
+  }, [records])
+
+  const ownedBadges = useMemo(() => {
+    const known = new Set(BADGES.map((badge) => badge.id))
+    return new Set(
+      records
+        .filter((record) => record.item_type === 'badge' && known.has(record.item_id))
+        .map((record) => record.item_id),
+    )
+  }, [records])
+
+  const ownedFigures = useMemo(() => {
+    const known = new Set(FIGURE_SERIES.items.map((figure) => figure.id))
+    return new Set(
+      records
+        .filter((record) => record.item_type === 'figure' && known.has(record.item_id))
+        .map((record) => record.item_id),
+    )
+  }, [records])
+
+  const badgeList = useMemo(
+    () => BADGES.filter((badge) => ownedBadges.has(badge.id)),
+    [ownedBadges],
+  )
+  const figureList = useMemo(
+    () => FIGURE_SERIES.items.filter((figure) => ownedFigures.has(figure.id)),
+    [ownedFigures],
   )
 
-  // 徽章与手办还没有获得记录，同样先全部当作已获得
-  const ownedBadges = PREVIEW_ALL_OWNED ? new Set(BADGES.map((badge) => badge.id)) : NONE
-  const ownedFigures = PREVIEW_ALL_OWNED
-    ? new Set(FIGURE_SERIES.items.map((figure) => figure.id))
-    : NONE
-
-  const total = ownedCards.size + ownedBadges.size + ownedFigures.size
-  const level = Math.floor(total / LEVEL_STEP) + 1
-  const inLevel = total % LEVEL_STEP
-  const percent = Math.round((inLevel / LEVEL_STEP) * 100)
-  const remaining = LEVEL_STEP - inLevel
+  // 收藏积分：记录分数累加，每满 100 分升一级，Lv.1 起步
+  const totalPoints = useMemo(
+    () => records.reduce((sum, record) => sum + (record.points || 0), 0),
+    [records],
+  )
+  const level = Math.floor(totalPoints / LEVEL_POINTS) + 1
+  const inLevel = totalPoints % LEVEL_POINTS
+  const percent = Math.round((inLevel / LEVEL_POINTS) * 100)
+  const remaining = LEVEL_POINTS - inLevel
 
   return (
     <>
@@ -105,7 +136,7 @@ export default function Showroom() {
               />
             </div>
             <p className="mt-1.5 text-[11px] text-ink-soft">
-              已收 {total} 件 · 再收 {remaining} 件升到 Lv.{level + 1}
+              已收 {totalPoints} 积分 · 再收 {remaining} 分升到 Lv.{level + 1}
             </p>
           </div>
         </header>
@@ -142,90 +173,95 @@ export default function Showroom() {
         </div>
 
         <section className="showcase-velvet rounded-[26px] p-4 sm:p-6">
-          {tab === 'card' && (
-            <>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-[17px] font-medium">卡牌展室</h2>
-                <p className="text-sm tabular-nums text-ink-soft">
-                  已点亮 {ownedCards.size} / {CARDS.length}
-                </p>
-              </div>
+          {tab === 'card' &&
+            (ownedCards.size === 0 ? (
+              <EmptyRoom />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-[17px] font-medium">卡牌展室</h2>
+                  <p className="text-sm tabular-nums text-ink-soft">
+                    已点亮 {ownedCards.size} / {CARDS.length}
+                  </p>
+                </div>
 
-              <div className="mt-4 space-y-5">
-                {SERIES.map((series) => {
-                  const cards = cardsOfSeries(series.key)
-                  const ownedInSeries = cards.filter((card) => ownedCards.has(card.id)).length
+                <div className="mt-4 space-y-5">
+                  {SERIES.map((series) => {
+                    const cards = cardsOfSeries(series.key)
+                    const ownedInSeries = cards.filter((card) => ownedCards.has(card.id))
+                    if (ownedInSeries.length === 0) return null
 
-                  return (
-                    <div key={series.key}>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <p className="text-[13px] text-ink-soft">{series.name}</p>
-                        <p className="text-[13px] tabular-nums text-ink-soft">
-                          {ownedInSeries} / {cards.length}
-                        </p>
+                    return (
+                      <div key={series.key}>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className="text-[13px] text-ink-soft">{series.name}</p>
+                          <p className="text-[13px] tabular-nums text-ink-soft">
+                            {ownedInSeries.length} / {cards.length}
+                          </p>
+                        </div>
+                        <div className="mt-2 grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5">
+                          {ownedInSeries.map((card) => (
+                            <ShowroomCard key={card.id} card={card} owned onOpen={setView} />
+                          ))}
+                        </div>
                       </div>
-                      <div className="mt-2 grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5">
-                        {cards.map((card) => (
-                          <ShowroomCard
-                            key={card.id}
-                            card={card}
-                            owned={ownedCards.has(card.id)}
-                            onOpen={setView}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </>
-          )}
+                    )
+                  })}
+                </div>
+              </>
+            ))}
 
-          {tab === 'badge' && (
-            <>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-[17px] font-medium">徽章展室</h2>
-                <p className="text-sm tabular-nums text-ink-soft">
-                  {BADGE_SERIES.name} {ownedBadges.size} / {BADGES.length}
-                </p>
-              </div>
+          {tab === 'badge' &&
+            (badgeList.length === 0 ? (
+              <EmptyRoom />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-[17px] font-medium">徽章展室</h2>
+                  <p className="text-sm tabular-nums text-ink-soft">
+                    {BADGE_SERIES.name} {badgeList.length} / {BADGES.length}
+                  </p>
+                </div>
 
-              <div className="mt-5 grid grid-cols-4 gap-3 sm:gap-6">
-                {BADGES.map((badge) => (
-                  <BadgeSlot
-                    key={badge.id}
-                    badge={badge}
-                    folder={BADGE_SERIES.folder}
-                    owned={ownedBadges.has(badge.id)}
-                    onOpen={setView}
-                  />
-                ))}
-              </div>
-            </>
-          )}
+                <div className="mt-5 grid grid-cols-4 gap-3 sm:gap-6">
+                  {badgeList.map((badge) => (
+                    <BadgeSlot
+                      key={badge.id}
+                      badge={badge}
+                      folder={BADGE_SERIES.folder}
+                      owned
+                      onOpen={setView}
+                    />
+                  ))}
+                </div>
+              </>
+            ))}
 
-          {tab === 'figure' && (
-            <>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-[17px] font-medium">手办展室</h2>
-                <p className="text-sm tabular-nums text-ink-soft">
-                  {FIGURE_SERIES.name} {ownedFigures.size} / {FIGURE_SERIES.items.length}
-                </p>
-              </div>
+          {tab === 'figure' &&
+            (figureList.length === 0 ? (
+              <EmptyRoom />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-[17px] font-medium">手办展室</h2>
+                  <p className="text-sm tabular-nums text-ink-soft">
+                    {FIGURE_SERIES.name} {figureList.length} / {FIGURE_SERIES.items.length}
+                  </p>
+                </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-5">
-                {FIGURE_SERIES.items.map((figure) => (
-                  <FigureStage
-                    key={figure.id}
-                    figure={figure}
-                    series={FIGURE_SERIES.folder}
-                    owned={ownedFigures.has(figure.id)}
-                    onOpen={setView}
-                  />
-                ))}
-              </div>
-            </>
-          )}
+                <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-5">
+                  {figureList.map((figure) => (
+                    <FigureStage
+                      key={figure.id}
+                      figure={figure}
+                      series={FIGURE_SERIES.folder}
+                      owned
+                      onOpen={setView}
+                    />
+                  ))}
+                </div>
+              </>
+            ))}
         </section>
 
         {loading && <p className="text-sm text-ink-soft">正在读取…</p>}
