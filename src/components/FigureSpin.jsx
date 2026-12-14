@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FIGURE_BASELINE } from '../lib/assets'
 
-// 转台帧序列：24 张图、每张 15°，所以每「档」就是 15°
-const STEP = 15
-// 快到下一帧前的最后几度做交叉淡入，转动看起来是连续的，停手时一定落在某一帧上
-const FADE_FROM = 11
 // 拖动 1px 转多少度
 const DRAG_SPEED = 1.1
-// 先加载这四帧就能转起来，其余帧在后台慢慢补
-const KEY_FRAMES = [0, 6, 12, 18]
 // 画布最多按 2 倍像素密度铺，再高就纯粹浪费性能了
 const MAX_DPR = 2
+// 后台补帧时同时开几个请求
+const LOAD_CONCURRENCY = 4
 
 export default function FigureSpin({ views = [], name = '' }) {
   const [ready, setReady] = useState(false)
@@ -26,11 +22,12 @@ export default function FigureSpin({ views = [], name = '' }) {
   const sizesRef = useRef({ width: 0, height: 0 })
 
   const frameCount = views.length || 1
+  const step = 360 / frameCount
   const viewsKey = views.join('|')
   const viewsRef = useRef(views)
   viewsRef.current = views
 
-  // 按当前角度把该显示的那一帧画到画布上；两帧之间用 globalAlpha 叠一下做过渡
+  // 只贴一张整帧，不做半透明叠加：帧之间没有混合，就不会出现重影和闪一下
   const paint = useCallback(() => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
@@ -38,13 +35,9 @@ export default function FigureSpin({ views = [], name = '' }) {
     const { width, height } = canvas
     if (!width || !height) return
 
-    const rawIndex = Math.floor(angleRef.current / STEP)
-    const rest = angleRef.current - rawIndex * STEP
-    const blend = rest < FADE_FROM ? 0 : (rest - FADE_FROM) / (STEP - FADE_FROM)
-    const index = ((rawIndex % frameCount) + frameCount) % frameCount
-    const nextIndex = (index + 1) % frameCount
+    const index = ((Math.round(angleRef.current / step) % frameCount) + frameCount) % frameCount
 
-    // 还没加载好的帧先拿最近的一张已加载帧顶着，避免转的时候闪白
+    // 这一帧还没加载好就先拿最近的一张已加载帧顶着
     const pick = (target) => {
       if (loadedRef.current.has(target)) return target
       for (let offset = 1; offset < frameCount; offset += 1) {
@@ -56,28 +49,17 @@ export default function FigureSpin({ views = [], name = '' }) {
       return -1
     }
 
-    const current = imagesRef.current.get(pick(index))
-    const next = imagesRef.current.get(pick(nextIndex))
-
+    const image = imagesRef.current.get(pick(index))
     ctx.clearRect(0, 0, width, height)
+    if (!image) return
+
     // 帧图是正方形，人物只占中间一条：按高度铺满、水平居中，
     // 再把画面底边推到脚底对齐的位置，脚就正好落在展台面上
-    const offsetY = height * FIGURE_BASELINE
     const drawSize = height
-    const offsetX = (width - drawSize) / 2
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
-
-    if (current && current !== next) {
-      ctx.globalAlpha = 1 - blend
-      ctx.drawImage(current, offsetX, offsetY, drawSize, drawSize)
-    }
-    if (next) {
-      ctx.globalAlpha = current === next ? 1 : blend
-      ctx.drawImage(next, offsetX, offsetY, drawSize, drawSize)
-    }
-    ctx.globalAlpha = 1
-  }, [frameCount])
+    ctx.drawImage(image, (width - drawSize) / 2, height * FIGURE_BASELINE, drawSize, drawSize)
+  }, [frameCount, step])
 
   // 一次事件里可能连着好几个 pointermove，合并成每帧只画一次
   const schedulePaint = useCallback(() => {
@@ -111,7 +93,7 @@ export default function FigureSpin({ views = [], name = '' }) {
     return () => observer.disconnect()
   }, [paint])
 
-  // 四张关键帧先并行加载，加载完就能转；剩下的按顺序在后台补齐
+  // 先加载均匀分布的 8 帧，加载完就能转；剩下的分几路在后台补齐
   useEffect(() => {
     let alive = true
     const list = viewsRef.current
@@ -128,7 +110,6 @@ export default function FigureSpin({ views = [], name = '' }) {
           }
           imagesRef.current.set(index, img)
           loadedRef.current.add(index)
-          if (index === 0) setReady(true)
           paint()
           resolve()
         }
@@ -137,16 +118,19 @@ export default function FigureSpin({ views = [], name = '' }) {
         img.src = list[index]
       })
 
-    const keys = KEY_FRAMES.filter((i) => i < list.length)
+    const keyStep = Math.max(1, Math.round(list.length / 8))
+    const keys = []
+    for (let i = 0; i < list.length; i += keyStep) keys.push(i)
     const rest = list.map((_, i) => i).filter((i) => !keys.includes(i))
 
     Promise.all(keys.map(loadOne)).then(async () => {
       if (!alive) return
       setReady(true)
-      for (const index of rest) {
-        if (!alive) return
-        await loadOne(index)
+      const queue = [...rest]
+      const worker = async () => {
+        while (alive && queue.length) await loadOne(queue.shift())
       }
+      await Promise.all(Array.from({ length: LOAD_CONCURRENCY }, worker))
     })
 
     return () => {
@@ -162,7 +146,7 @@ export default function FigureSpin({ views = [], name = '' }) {
   }, [])
 
   const animateTo = useCallback(
-    (target, duration = 260) => {
+    (target, duration = 240) => {
       stopAnim()
       const from = angleRef.current
       if (Math.abs(target - from) < 0.05) {
@@ -185,8 +169,8 @@ export default function FigureSpin({ views = [], name = '' }) {
 
   // 停手后吸附到最近的一帧
   const settle = useCallback(() => {
-    animateTo(Math.round(angleRef.current / STEP) * STEP)
-  }, [animateTo])
+    animateTo(Math.round(angleRef.current / step) * step)
+  }, [animateTo, step])
 
   // 甩出去的惯性：速度按帧衰减，慢下来后吸附
   const spin = useCallback(
@@ -257,17 +241,17 @@ export default function FigureSpin({ views = [], name = '' }) {
   }
 
   // ←/→ 走一档
-  function step(delta) {
-    animateTo(Math.round(angleRef.current / STEP) * STEP + delta * STEP, 220)
+  function nudge(delta) {
+    animateTo(Math.round(angleRef.current / step) * step + delta * step, 200)
   }
 
   function onKeyDown(event) {
     if (event.key === 'ArrowRight') {
       event.preventDefault()
-      step(1)
+      nudge(1)
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault()
-      step(-1)
+      nudge(-1)
     }
   }
 

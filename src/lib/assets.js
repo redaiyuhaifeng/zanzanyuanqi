@@ -27,9 +27,9 @@ export function badgeArtCandidates(folder, name) {
   return IMAGE_EXTS.map((ext) => artUrl('徽章', folder, `${name}.${ext}`))
 }
 
-// 手办转台：美术/手办/<系列>/<手办名>/spin-00.webp … spin-23.webp
-// 24 帧、每帧 15°，从正面开始；同一画布、同一脚底基线，转起来身体不会左右跳
-export const FIGURE_FRAME_COUNT = 24
+// 手办转台：美术/手办/<系列>/<手办名>/spin-00.webp … spin-47.webp
+// 48 帧、每帧 7.5°，从正面开始；同一画布、同一脚底基线，转起来身体不会左右跳
+export const FIGURE_FRAME_COUNT = 48
 // 画面底边到脚底的透明留白（占整幅高度的比例），前端靠它把脚对到展台面上
 export const FIGURE_BASELINE = 0.086
 
