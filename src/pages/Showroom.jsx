@@ -218,7 +218,9 @@ export default function Showroom() {
                   <FigureStage
                     key={figure.id}
                     figure={figure}
+                    series={FIGURE_SERIES.folder}
                     owned={ownedFigures.has(figure.id)}
+                    onOpen={setView}
                   />
                 ))}
               </div>
@@ -236,6 +238,7 @@ export default function Showroom() {
         kind={view?.kind}
         name={view?.name}
         src={view?.src}
+        views={view?.views}
         onClose={() => setView(null)}
       />
     </>

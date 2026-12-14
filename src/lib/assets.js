@@ -27,6 +27,18 @@ export function badgeArtCandidates(folder, name) {
   return IMAGE_EXTS.map((ext) => artUrl('徽章', folder, `${name}.${ext}`))
 }
 
+// 手办三视图：美术/手办/<系列>/<手办名>/<视角>.webp
+// 三个角度在同一张画布尺寸、同一脚底基线上，旋转时身体不会左右跳
+export const FIGURE_VIEWS = ['正面', '侧面', '背面']
+
+export function figureViewUrl(series, name, view) {
+  return artUrl('手办', series, name, `${view}.webp`)
+}
+
+export function figureViews(series, name) {
+  return FIGURE_VIEWS.map((view) => figureViewUrl(series, name, view))
+}
+
 export const backgroundUrl = (name) => artUrl('背景', name)
 // exts 可选：已知只用某种格式时传进来，免得先白请求一个不存在的别的后缀
 export const backgroundCandidates = (name, exts = IMAGE_EXTS) =>

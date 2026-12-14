@@ -23,9 +23,12 @@ export const BADGES = ['刷题达人', '早八挣扎', '期末必胜', '考神�
 export const FIGURE_SERIES = {
   key: 'holiday',
   name: '元气假日系列',
+  // 手办图目录：public/美术/手办/<folder>/<手办名>/正面.webp 侧面.webp 背面.webp
+  folder: '元气假日系列',
   items: [
     { id: 'holiday-01', name: '基础款' },
-    { id: 'holiday-02', name: '海岛' },
+    // 只有「海岛」已经有美术（三视图），其余仍是虚线占位
+    { id: 'holiday-02', name: '海岛', hasArt: true },
     { id: 'holiday-03', name: '露营' },
     { id: 'holiday-04', name: '音乐节' },
     { id: 'holiday-05', name: '午夜电影' },

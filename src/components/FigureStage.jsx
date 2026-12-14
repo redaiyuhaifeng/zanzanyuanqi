@@ -1,12 +1,17 @@
-import { useRef } from 'react'
-import { iconUrl } from '../lib/assets'
+import { useMemo, useRef } from 'react'
+import { figureViews, iconUrl } from '../lib/assets'
 
 const BOX_ART = iconUrl('盲盒.png')
 
 // 手办展示台：未获得是立在台面上的未拆盲盒，已获得是掀开盒盖、手办站在盒口
-// 手办图还没有，先用虚线人形占位；鼠标左右移动时整组轻微摆动，做出伪 3D 的立体感
-export default function FigureStage({ figure, owned }) {
+// 有美术的手办显示正面图，点开可以 360° 转动查看；还没有图的仍是虚线人形占位
+export default function FigureStage({ figure, series, owned, onOpen }) {
   const stageRef = useRef(null)
+  const views = useMemo(
+    () => (figure.hasArt ? figureViews(series, figure.name) : []),
+    [figure.hasArt, figure.name, series],
+  )
+  const hasArt = owned && views.length > 0
 
   function handleMove(event) {
     const el = stageRef.current
@@ -57,18 +62,37 @@ export default function FigureStage({ figure, owned }) {
                 className="absolute bottom-[124px] left-1/2 h-14 w-[92px] -translate-x-1/2 rounded-full bg-[#ffcf8f]/55 blur-[12px]"
               />
 
-              {/* 手办占位：虚线人形，美术通道接通后换成图片 */}
-              <svg
-                viewBox="0 0 56 96"
-                aria-hidden
-                className="absolute bottom-[128px] left-1/2 h-[96px] w-[52px] -translate-x-1/2 drop-shadow-[0_6px_8px_rgba(120,90,60,0.22)]"
-                style={{ transform: 'translateX(calc(-50% + var(--shift, 0px)))' }}
-              >
-                <g fill="#e9c398" stroke="#9c7048" strokeWidth="2" strokeDasharray="5 3">
-                  <circle cx="28" cy="15" r="10" />
-                  <path d="M28 27c-10 0-16 6-16 15v18c0 5 4 8 8 8h16c4 0 8-3 8-8V42c0-9-6-15-16-15z" />
-                </g>
-              </svg>
+              {/* 手办本体：有图就显示正面，点开 360° 转动；没图仍是虚线人形 */}
+              {hasArt ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpen?.({ kind: 'figure', name: figure.name, views })
+                  }
+                  aria-label={`查看 ${figure.name}`}
+                  className="absolute inset-x-0 bottom-[128px] flex cursor-zoom-in justify-center border-0 bg-transparent p-0"
+                  style={{ transform: 'translateX(var(--shift, 0px))' }}
+                >
+                  <img
+                    src={views[0]}
+                    alt={figure.name}
+                    draggable={false}
+                    className="block h-[172px] w-auto select-none drop-shadow-[0_10px_14px_rgba(120,90,60,0.28)]"
+                  />
+                </button>
+              ) : (
+                <svg
+                  viewBox="0 0 56 96"
+                  aria-hidden
+                  className="absolute bottom-[128px] left-1/2 h-[96px] w-[52px] -translate-x-1/2 drop-shadow-[0_6px_8px_rgba(120,90,60,0.22)]"
+                  style={{ transform: 'translateX(calc(-50% + var(--shift, 0px)))' }}
+                >
+                  <g fill="#e9c398" stroke="#9c7048" strokeWidth="2" strokeDasharray="5 3">
+                    <circle cx="28" cy="15" r="10" />
+                    <path d="M28 27c-10 0-16 6-16 15v18c0 5 4 8 8 8h16c4 0 8-3 8-8V42c0-9-6-15-16-15z" />
+                  </g>
+                </svg>
+              )}
 
               {/* 盒身：去掉上半截，盒口变低，手办站在盒口上 */}
               <img

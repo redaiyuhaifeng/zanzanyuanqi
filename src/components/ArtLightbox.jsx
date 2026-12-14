@@ -1,7 +1,15 @@
 import { useEffect, useRef } from 'react'
+import FigureSpin from './FigureSpin'
 
-// 放大看展品：点卡面或徽章后弹出一张大图，图本身仍然跟鼠标做倾斜 + 高光
-export default function ArtLightbox({ open, onClose, kind = 'card', name = '', src = '' }) {
+// 放大看展品：卡面/徽章弹大图（跟鼠标倾斜 + 高光），手办换成可拖动旋转的伪 3D
+export default function ArtLightbox({
+  open,
+  onClose,
+  kind = 'card',
+  name = '',
+  src = '',
+  views = [],
+}) {
   const frameRef = useRef(null)
 
   useEffect(() => {
@@ -33,7 +41,9 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
     }
   }, [open, onClose])
 
-  if (!open || !src) return null
+  const isFigure = kind === 'figure'
+  if (!open) return null
+  if (!isFigure && !src) return null
 
   const isBadge = kind === 'badge'
   // 徽章是个圆盘，转得明显一点才看得出立体；卡面还是收着，避免晃眼
@@ -91,6 +101,9 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
         aria-label={name ? `查看 ${name}` : '查看展品'}
         className="relative animate-pop [perspective:1400px]"
       >
+        {isFigure ? (
+          <FigureSpin views={views} name={name} />
+        ) : (
         <div
           ref={frameRef}
           onMouseMove={handleMove}
@@ -164,6 +177,7 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
             />
           </span>
         </div>
+        )}
 
         <button
           type="button"
