@@ -1,10 +1,10 @@
 // 美术资源统一入口：所有图片放在 public/美术/ 下，文件名用中文
 // 目录约定：
-//   美术/卡面/<卡名>.png        盲盒卡面，卡名必须与 cards.js 里的 name 完全一致
-//   美术/背景/<名字>.png        页面背景
-//   美术/图标/<名字>.png        界面图标
-//   美术/小屋/<名字>.png        元气小屋装饰
-// 支持 png / webp / jpg / jpeg，按顺序尝试，命中即用（扩展名请用小写）。
+//   美术/卡面/<系列>/<卡名>.webp      盲盒卡面，系列名见 data/cards.js 的 SERIES.folder
+//   美术/徽章/<系列>/<徽章名>.webp    收藏徽章，系列名见 data/collection.js 的 BADGE_SERIES.folder
+//   美术/背景/<名字>.jpg              页面背景
+//   美术/图标/<名字>.png              界面图标
+// 支持 webp / png / jpg / jpeg，按顺序尝试，命中即用（扩展名请用小写）。
 
 // 本地是 '/'，GitHub Pages 是 '/zanzanyuanqi/'，统一走 BASE_URL 才不会部署后 404
 const BASE = import.meta.env.BASE_URL
@@ -15,11 +15,16 @@ export function artUrl(...segments) {
   return BASE + ART_DIR + '/' + segments.map((s) => encodeURIComponent(s)).join('/')
 }
 
-export const IMAGE_EXTS = ['png', 'webp', 'jpg', 'jpeg']
+export const IMAGE_EXTS = ['webp', 'png', 'jpg', 'jpeg']
 
-// 卡面候选地址：同名不同后缀都会试一遍，全部取不到就回退 emoji
-export function cardArtCandidates(name) {
-  return IMAGE_EXTS.map((ext) => artUrl('卡面', `${name}.${ext}`))
+// 卡面候选地址：按「系列文件夹 + 卡名」拼路径，同名不同后缀都会试一遍
+export function cardArtCandidates(folder, name) {
+  return IMAGE_EXTS.map((ext) => artUrl('卡面', folder, `${name}.${ext}`))
+}
+
+// 徽章候选地址：同样是「系列文件夹 + 徽章名」
+export function badgeArtCandidates(folder, name) {
+  return IMAGE_EXTS.map((ext) => artUrl('徽章', folder, `${name}.${ext}`))
 }
 
 export const backgroundUrl = (name) => artUrl('背景', name)
@@ -27,4 +32,3 @@ export const backgroundUrl = (name) => artUrl('背景', name)
 export const backgroundCandidates = (name, exts = IMAGE_EXTS) =>
   exts.map((ext) => artUrl('背景', `${name}.${ext}`))
 export const iconUrl = (name) => artUrl('图标', name)
-export const hutUrl = (name) => artUrl('小屋', name)

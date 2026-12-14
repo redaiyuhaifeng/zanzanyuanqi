@@ -61,7 +61,7 @@ export default function FigureStage({ figure, owned }) {
               <svg
                 viewBox="0 0 56 96"
                 aria-hidden
-                className="absolute bottom-[120px] left-1/2 h-[96px] w-[52px] -translate-x-1/2 drop-shadow-[0_6px_8px_rgba(120,90,60,0.22)]"
+                className="absolute bottom-[128px] left-1/2 h-[96px] w-[52px] -translate-x-1/2 drop-shadow-[0_6px_8px_rgba(120,90,60,0.22)]"
                 style={{ transform: 'translateX(calc(-50% + var(--shift, 0px)))' }}
               >
                 <g fill="#e9c398" stroke="#9c7048" strokeWidth="2" strokeDasharray="5 3">

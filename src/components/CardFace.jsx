@@ -13,8 +13,10 @@ export default function CardFace({ card, owned = true, size = 'md', showName = t
         ? 'text-5xl'
         : 'text-4xl'
 
-  // 卡面图：先看 card.imageUrl，没填就按 public/美术/卡面/<卡名>.<后缀> 自动找
-  const candidates = card.imageUrl ? [card.imageUrl] : cardArtCandidates(card.name)
+  // 卡面图：先看 card.imageUrl，没填就按 public/美术/卡面/<系列文件夹>/<卡名>.<后缀> 自动找
+  const candidates = card.imageUrl
+    ? [card.imageUrl]
+    : cardArtCandidates(getSeries(card.series).folder, card.name)
   const [tryIndex, setTryIndex] = useState(0)
 
   useEffect(() => {
@@ -48,7 +50,7 @@ export default function CardFace({ card, owned = true, size = 'md', showName = t
           )}
         </>
       ) : (
-        <span className={sizeClass}>{owned ? card.emoji : '❔'}</span>
+        <span className={sizeClass}>{owned ? card.emoji || card.name : '❔'}</span>
       )}
 
       {showName && (

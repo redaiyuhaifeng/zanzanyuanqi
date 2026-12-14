@@ -5,10 +5,12 @@ import ShowroomCard from '../components/ShowroomCard'
 import Toast from '../components/Toast'
 import { CARDS, SERIES, cardsOfSeries } from '../data/cards'
 import {
+  BADGE_SERIES,
   BADGES,
   FIGURE_SERIES,
   LEVEL_STEP,
   LEVEL_TITLE,
+  PREVIEW_ALL_OWNED,
   SHOWROOMS,
 } from '../data/collection'
 import { listGachaRecords } from '../lib/api'
@@ -19,7 +21,6 @@ const NONE = new Set()
 export default function Showroom() {
   const [records, setRecords] = useState([])
   const [tab, setTab] = useState('card')
-  const [preview, setPreview] = useState(false)
   const [loading, setLoading] = useState(true)
   const [flash, setFlash] = useState('')
 
@@ -40,14 +41,18 @@ export default function Showroom() {
     return () => clearTimeout(timer)
   }, [flash])
 
+  // 卡牌按开盒记录点亮；PREVIEW_ALL_OWNED 打开时先全部当作已获得，方便核对美术
   const ownedCards = useMemo(
-    () => new Set(records.map((record) => record.card_id)),
+    () =>
+      PREVIEW_ALL_OWNED
+        ? new Set(CARDS.map((card) => card.id))
+        : new Set(records.map((record) => record.card_id)),
     [records],
   )
 
-  // 徽章与手办还没有数据库记录，「预览已获得」是临时开关，接库后删掉这段并换成真实 id 集合
-  const ownedBadges = preview ? new Set(BADGES.map((badge) => badge.id)) : NONE
-  const ownedFigures = preview
+  // 徽章与手办还没有获得记录，同样先全部当作已获得
+  const ownedBadges = PREVIEW_ALL_OWNED ? new Set(BADGES.map((badge) => badge.id)) : NONE
+  const ownedFigures = PREVIEW_ALL_OWNED
     ? new Set(FIGURE_SERIES.items.map((figure) => figure.id))
     : NONE
 
@@ -132,21 +137,6 @@ export default function Showroom() {
               )
             })}
           </div>
-
-          <button
-            type="button"
-            onClick={() => setPreview((value) => !value)}
-            aria-pressed={preview}
-            title="临时开关：让徽章与手办显示已获得的样子，接好数据后删除"
-            className={[
-              'rounded-full border px-3 py-1.5 text-[12px] transition-colors',
-              preview
-                ? 'border-sun/70 bg-sun/15 text-[#a9742d]'
-                : 'border-white/70 bg-white/45 text-ink-soft hover:bg-white/65',
-            ].join(' ')}
-          >
-            预览已获得
-          </button>
         </div>
 
         <section className="showcase-velvet rounded-[26px] p-4 sm:p-6">
@@ -193,13 +183,18 @@ export default function Showroom() {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-[17px] font-medium">徽章展室</h2>
                 <p className="text-sm tabular-nums text-ink-soft">
-                  已点亮 {ownedBadges.size} / {BADGES.length}
+                  {BADGE_SERIES.name} {ownedBadges.size} / {BADGES.length}
                 </p>
               </div>
 
               <div className="mt-5 grid grid-cols-4 gap-3 sm:gap-6">
                 {BADGES.map((badge) => (
-                  <BadgeSlot key={badge.id} badge={badge} owned={ownedBadges.has(badge.id)} />
+                  <BadgeSlot
+                    key={badge.id}
+                    badge={badge}
+                    folder={BADGE_SERIES.folder}
+                    owned={ownedBadges.has(badge.id)}
+                  />
                 ))}
               </div>
             </>

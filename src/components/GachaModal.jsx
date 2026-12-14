@@ -53,7 +53,9 @@ export default function GachaModal({ open, result, onClose }) {
                 {series.name} · {rarityMeta.label}
               </p>
               <p className="mt-1 text-base font-semibold">{card.name}</p>
-              <p className="mt-2 text-sm leading-relaxed text-ink-soft">{card.message}</p>
+              {card.message && (
+                <p className="mt-2 text-sm leading-relaxed text-ink-soft">{card.message}</p>
+              )}
               <button
                 type="button"
                 onClick={onClose}

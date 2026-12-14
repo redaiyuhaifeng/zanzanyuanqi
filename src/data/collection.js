@@ -1,5 +1,5 @@
-// 收藏展室清单：徽章 / 手办暂时没有数据库记录与美术图，先由本文件驱动占位陈列
-// 后面接通美术通道时，只改这里的 name / 图片文件名，页面组件不用动
+// 收藏展室清单：卡牌来自 data/cards.js，徽章与手办在本文件里维护
+// 徽章图放在 public/美术/徽章/<系列名>/<徽章名>.webp（系列名见下方 folder）
 
 export const SHOWROOMS = [
   { key: 'card', label: '卡牌展室' },
@@ -7,11 +7,18 @@ export const SHOWROOMS = [
   { key: 'figure', label: '手办展室' },
 ]
 
-// 徽章占位 8 格：名称等所有者定下真实徽章再替换
-export const BADGES = Array.from({ length: 8 }, (_, index) => {
-  const no = String(index + 1).padStart(2, '0')
-  return { id: `badge-${no}`, name: `徽章 ${no}` }
-})
+// 暂时让所有展品都按「已获得」显示，方便核对美术效果；接真实获得数据后删掉这个开关
+export const PREVIEW_ALL_OWNED = true
+
+export const BADGE_SERIES = {
+  key: 'study',
+  name: '学习进行中',
+  folder: '学习进行中',
+}
+
+export const BADGES = ['刷题达人', '早八挣扎', '期末必胜', '考神附体', '阅读时光'].map(
+  (name, index) => ({ id: `study-${String(index + 1).padStart(2, '0')}`, name }),
+)
 
 export const FIGURE_SERIES = {
   key: 'holiday',

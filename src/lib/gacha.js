@@ -27,7 +27,9 @@ export function drawCard({
   const isPity = !forceRare && nextIndex % PITY_EVERY === 0
   const rarity = pickRarity({ forceRare: forceRare || isPity, random })
 
-  const pool = CARDS.filter((card) => card.rarity === rarity)
+  // 稀有度先按「普通」统一，稀有档暂时抽不到卡；池子为空时回退到全部卡，避免报错
+  const rarityPool = CARDS.filter((card) => card.rarity === rarity)
+  const pool = rarityPool.length ? rarityPool : CARDS
   const unowned = pool.filter((card) => !ownedIds.includes(card.id))
   const candidates = unowned.length > 0 ? unowned : pool
   const card = candidates[Math.floor(random() * candidates.length)]

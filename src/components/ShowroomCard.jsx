@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { RARITY_META } from '../data/cards'
+import { getSeries, RARITY_META } from '../data/cards'
 import { cardArtCandidates } from '../lib/assets'
 
 // 展柜里的一张卡：未获得是灰暗卡背，已获得跟着鼠标做伪 3D 倾斜 + 高光扫过
 export default function ShowroomCard({ card, owned }) {
   const meta = RARITY_META[card.rarity]
-  const candidates = card.imageUrl ? [card.imageUrl] : cardArtCandidates(card.name)
+  const candidates = card.imageUrl
+    ? [card.imageUrl]
+    : cardArtCandidates(getSeries(card.series).folder, card.name)
   const [tryIndex, setTryIndex] = useState(0)
   const cardRef = useRef(null)
 
@@ -59,13 +61,13 @@ export default function ShowroomCard({ card, owned }) {
               <img
                 src={candidates[tryIndex]}
                 alt={card.name}
-                className={`absolute inset-0 h-full w-full ${
-                  card.artFit === 'contain' ? 'object-contain' : 'object-cover'
-                }`}
+                className="absolute inset-0 h-full w-full object-contain"
                 onError={() => setTryIndex((i) => i + 1)}
               />
             ) : (
-              <span className="absolute inset-0 grid place-items-center text-3xl">{card.emoji}</span>
+              <span className="absolute inset-0 grid place-items-center px-2 text-center text-[13px] text-ink-soft">
+                {card.name}
+              </span>
             )}
 
             {/* 高光跟着鼠标走，指针停在哪里亮到哪里 */}
