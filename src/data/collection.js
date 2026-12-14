@@ -23,15 +23,13 @@ export const BADGES = ['刷题达人', '早八挣扎', '期末必胜', '考神�
 export const FIGURE_SERIES = {
   key: 'holiday',
   name: '元气假日系列',
-  // 手办图目录：public/美术/手办/<folder>/<手办名>/spin-00.webp … spin-23.webp（24 帧转台）
+  // 手办图目录：public/美术/手办/<folder>/<手办名>/spin-00.webp … spin-47.webp（48 帧转台）
   folder: '元气假日系列',
   items: [
     { id: 'holiday-01', name: '夏日海滩', hasArt: true },
     { id: 'holiday-02', name: '森林野营', hasArt: true },
     { id: 'holiday-03', name: '元气音乐节', hasArt: true },
-    // 还没有模型的仍是虚线人形占位
-    { id: 'holiday-04', name: '基础款' },
-    { id: 'holiday-05', name: '午夜电影' },
+    { id: 'holiday-04', name: '周末影院', hasArt: true },
   ],
 }
 
