@@ -37,15 +37,16 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
 
   const limit = kind === 'badge' ? 7 : 9
 
-  // 用同一张图当遮罩，高光只落在画面本身，不会在透明留白处露出方块
+  // 高光层整体套一层遮罩：遮罩尺寸跟图片框完全一致，光才只落在画面本身，
+  // 不会因为反光条比画面更宽而在图外露出发白的方块
   const maskStyle = {
     maskImage: `url("${src}")`,
     maskRepeat: 'no-repeat',
-    maskSize: 'contain',
+    maskSize: '100% 100%',
     maskPosition: 'center',
     WebkitMaskImage: `url("${src}")`,
     WebkitMaskRepeat: 'no-repeat',
-    WebkitMaskSize: 'contain',
+    WebkitMaskSize: '100% 100%',
     WebkitMaskPosition: 'center',
   }
 
@@ -109,28 +110,31 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
             ].join(' ')}
           />
 
-          {/* 高光跟着鼠标走；用同一张图当遮罩，光只落在画面本身，不会在透明留白处露出方块 */}
+          {/* 高光只落在画面本身：两层光都装在这个带遮罩的框里 */}
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-            style={{
-              ...maskStyle,
-              background:
-                'radial-gradient(circle at var(--shine-x, 50%) var(--shine-y, 50%), rgba(255,255,255,0.42), rgba(255,255,255,0) 52%)',
-            }}
-          />
-
-          {/* 斜向反光，鼠标进图后缓慢扫过 */}
-          <span
-            aria-hidden
-            className={[
-              'pointer-events-none absolute inset-y-[-30%] left-[-40%] w-[32%] rotate-[15deg]',
-              'bg-gradient-to-r from-transparent via-white/45 to-transparent blur-[2px]',
-              'opacity-0 transition-all duration-[900ms] ease-out',
-              'group-hover:left-[112%] group-hover:opacity-100',
-            ].join(' ')}
+            className="pointer-events-none absolute inset-0 overflow-hidden"
             style={maskStyle}
-          />
+          >
+            {/* 跟着鼠标走的高光 */}
+            <span
+              className="absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+              style={{
+                background:
+                  'radial-gradient(circle at var(--shine-x, 50%) var(--shine-y, 50%), rgba(255,255,255,0.42), rgba(255,255,255,0) 52%)',
+              }}
+            />
+
+            {/* 斜向反光，鼠标进图后缓慢扫过 */}
+            <span
+              className={[
+                'absolute inset-y-[-30%] left-[-40%] w-[32%] rotate-[15deg]',
+                'bg-gradient-to-r from-transparent via-white/45 to-transparent blur-[2px]',
+                'opacity-0 transition-all duration-[900ms] ease-out',
+                'group-hover:left-[112%] group-hover:opacity-100',
+              ].join(' ')}
+            />
+          </span>
         </div>
 
         <button
