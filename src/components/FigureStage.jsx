@@ -44,16 +44,6 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
             transition: 'transform 240ms ease-out',
           }}
         >
-          {/* 台面：木纹圆盘 + 落影 */}
-          <span
-            aria-hidden
-            className="showcase-desk absolute inset-x-[-6px] bottom-[6px] h-[26px] rounded-[50%] ring-1 ring-[#c9a879]/60"
-          />
-          <span
-            aria-hidden
-            className="absolute inset-x-[-6px] bottom-[-2px] h-3 rounded-full bg-[#8a6b4d]/25 blur-[6px]"
-          />
-
           {owned ? (
             <>
               {/* 盒口的暖光 */}
