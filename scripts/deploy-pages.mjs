@@ -36,9 +36,27 @@ if (!git) {
 console.log('1/4 打包…')
 execFileSync('npm', ['run', 'build:pages'], { cwd: root, stdio: 'inherit', shell: true })
 
+// 清空目录内容：文件直接删，子目录清空后再尝试删掉；
+// 个别环境（含中文目录名）不允许删除目录本身，删不掉就留着空目录，不影响发布
+function clearDir(dir) {
+  for (const name of readdirSync(dir)) {
+    const target = join(dir, name)
+    if (statSync(target).isDirectory()) {
+      clearDir(target)
+      try {
+        rmSync(target, { recursive: false })
+      } catch {
+        // 忽略：空目录留着即可
+      }
+    } else {
+      rmSync(target, { force: true })
+    }
+  }
+}
+
 console.log('2/4 准备发布目录…')
-rmSync(work, { recursive: true, force: true })
 mkdirSync(work, { recursive: true })
+clearDir(work)
 cpSync(join(root, 'dist'), work, { recursive: true })
 stripGitkeep(work)
 

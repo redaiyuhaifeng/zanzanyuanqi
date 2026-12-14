@@ -1,6 +1,6 @@
 # 攒攒元气 · 项目状态
 
-最后更新：2026-12-13
+最后更新：2026-12-14
 
 > 新对话接手请先读本文件末尾的「八、接手须知」，再继续。
 
@@ -10,7 +10,8 @@
 
 **功能与部署全部完成；当前处于「界面视觉打磨」阶段（2026-12-12 起）**
 
-- 功能：注册登录、目标与事件、双轨制（轻/中攒元气、重事件即开盒）、20 张卡与保底、图鉴、统计、元气小屋、稀有券、封面页（背景图 + 打字机招呼语 + 实时时钟）、待办栏目、用户名编辑、美术资源通道。
+- 功能：注册登录、目标与事件、双轨制（轻/中攒元气、重事件即开盒）、20 张卡与保底、收藏展室（卡牌/徽章/手办三室）、统计、稀有券、封面页（背景图 + 打字机招呼语 + 实时时钟）、待办栏目、用户名编辑、美术资源通道。
+- 2026-12-14：盲盒页、图鉴页、元气小屋页三个模块已删除（路由 `/gacha` `/hut` 一并移除），`/collection` 改为「收藏」。
 - 代码仓库：`https://github.com/redaiyuhaifeng/zanzanyuanqi`（已 Public）。
 - 上线地址：`https://redaiyuhaifeng.github.io/zanzanyuanqi/`（GitHub Pages，`gh-pages` 分支）。
 - 发布方式：`npm run deploy:pages`（自动打包 + 推送，约 1 分钟生效）。
@@ -25,7 +26,7 @@
 2. 所有者不懂编程：给步骤要具体到「点哪个按钮、填什么、路径是什么」。
 3. 改完视觉/功能后：`npm run deploy:pages` 才会上线；验证时用 Ctrl+F5 强刷。
 4. 美术资源放 `public/美术/{卡面,背景,图标,小屋}/`，**中文文件名**，卡面名 = `data/cards.js` 里的 `name`，放进去自动生效。
-5. 页面结构：`/` 是纯封面（背景图 + 招呼语 + 时间），`/todo` 是待办（元气进度、今日待办、最近获得、今日节奏）。
+5. 页面结构：`/` 是纯封面（背景图 + 招呼语 + 时间），`/todo` 是打卡，`/goals` 是待办（日常 + 项目），`/collection` 是收藏（卡牌 / 徽章 / 手办三室），`/stats` 是「我的」。盲盒、图鉴、小屋三页已删除。
 6. 未完成项见第四节「F. 当前待办」。
 
 ---
@@ -87,6 +88,7 @@
 | 51 | 图标去白边：三张图原来是带浅灰摄影背景的长方形，放在奶油色框里会出现白边。改为透明抠图：每行两侧中位数估背景色 → 从四周填充「中性灰 + 接近背景色 + 无明显边缘 + 不比背景亮」的像素 → 腐蚀/膨胀切断误连、只保留与画面边缘相连的背景（商品内部同色的云朵等被补回） → 背景只留 1～2px 羽化边、投影全部去掉；输出 320px 透明 PNG（调色板），30/33/36KB，在奶油底与白色圆角框内实测无白边、无灰影 | ✅ 2026-12-13 已上线 |
 | 52 | AI 拆解去模板化：根因是提示词写死「恰好 3 个阶段，按想清楚→第一版→交付推进」，另外模型名 `deepseek-chat` 已于 2026-07-24 下线、调用失败会静默回退本地模板（同样三段式）。改法：模型换成 `deepseek-flash`；提示词去掉固定弧线，按领域自有节点分 2~4 阶段、阶段名必须带领域词、禁用通用套话；阶段名出现两个以上通用词时由云函数自动纠正重试一次；前端把项目名一起发给 AI，超时放宽到 25 秒（给重试留时间），`max_tokens` 提到 1200 | ✅ 2026-12-13 前端已上线（云函数待所有者重新部署） |
 | 53 | AI 报错可排查：实测点「小元帮我拆」提示「Edge Function returned a non-2xx status code · 已用本地拆解兜底」，说明根本没调到 AI（非 2xx 才回退）。不带 token 探活函数返回 401「请先登录」，证明函数能正常启动，问题出在登录校验之后的上游调用。查日志定位：上游返回 200，但 `deepseek_bad_json`（内容不是合法 JSON）——`deepseek-flash` 默认开思考模式（effort 默认 high），思维链占用 `max_tokens` 把 JSON 截断。改法：请求加 `thinking: {type:'disabled'}` 关掉思考模式、`max_tokens` 提到 1600、解析前先剥 markdown 代码块并截取首个 `{` 到末个 `}`，失败日志带内容长度；同时云函数把上游状态翻成人话（401 密钥无效 / 402 余额不足 / 429 限流 / 400 模型），`deepseek-flash` 报 400 提到 model 时自动换 `deepseek-v4-pro`；前端不再只显示 non-2xx。另 `SUPABASE_ANON_KEY` 缺失时回退 `SUPABASE_PUBLISHABLE_KEY` | ✅ 2026-12-13 前端已上线（云函数待重新部署） |
+| 54 | 收藏模块第 1 步（三大展室骨架）：删除盲盒 / 图鉴 / 小屋三页与 `/gacha` `/hut` 路由，导航改为「今日 / 打卡 / 待办 / 收藏 / 我的」；`/collection` 重做为「收藏」页：顶部三个手账标签 Tab（卡牌 / 徽章 / 手办）、右上角收藏等级（展品总数每 5 件一级，名称统一「元气收藏家」）与进度条；背景用 `美术/背景/收藏.jpg`（打卡图副本）+ 米色薄纱再叠一层褐纱压暗，展室铺 CSS 织的绒布底（`.showcase-velvet`）；卡牌展室按「自习室 / 生活碎片」分组网格，未获得是灰卡背（印 ☀ 攒攒元气），已获得悬停跟鼠标做 rotateX/rotateY 伪 3D + 高光扫过；徽章展室 8 个占位格，未获得灰色线稿、已获得金属渐变 + 反光扫过；手办展室「元气假日系列」5 款放在木纹展示台上，未获得是完整盲盒 + 「？」，已获得是盒身截短 + 盒口暗影 + 虚线人形站在盒口，悬停整组左右摆；新增 `data/collection.js`、`Showroom.jsx`、`ShowroomCard.jsx`、`BadgeSlot.jsx`、`FigureStage.jsx` | ✅ 2026-12-14 已上线（徽章/手办数据与美术仍是占位） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -107,6 +109,7 @@
 | 6 | 部署（最终平台 GitHub Pages） | 手机流量能打开 `redaiyuhaifeng.github.io/zanzanyuanqi/` | ✅ 线上验收通过 |
 | 7 | 视觉打磨（封面 / 导航 / 打字机 / 加载优化） | 见第二节 20～26 行 | ✅ 已上线，细节仍可微调 |
 | 8 | 美术资源填充 | 封面图已压缩上线（2026-12-12）；卡面 20 张待所有者出图（见第四节 F） | 🔄 进行中 |
+| 9 | 收藏模块 | ①三大展室 Tab + 网格 + 手办两种状态（✅ 2026-12-14）→ ②里程碑宝箱 → ③展品手账浮层 → ④新展品入场动画 → ⑤徽章/手办接真实数据与美术 | 🔄 进行中 |
 
 ---
 
@@ -177,7 +180,14 @@ npm run preview
 
 | 优先级 | 事项 | 现状 / 下一步 |
 | --- | --- | --- |
-| 高 | ~~**打卡：元气粒子动效**~~ | ✅ 2026-12-12 完成：首次打卡后从今天的格子飞出橘色「+2」（`animate-fly`，CSS 变量传 dx/dy，带弧线），落地时元气条扩散一圈暖光（`animate-land`）；改同一天不加分、不飞。尊重 `prefers-reduced-motion` |
+| 高 | **收藏：里程碑宝箱** | 本步未做。在每个展室底部加「集齐 N 款解锁…」宝箱，未达成灰色、达成后发光可领；奖励内容（限定徽章 / 专属小屋背景）需所有者先定清单 |
+| 高 | **收藏：徽章与手办的真实数据** | 目前徽章 8 个、手办 5 款都是 `src/data/collection.js` 里的占位，靠页面右上角「预览已获得」临时开关看已获得效果；需要所有者定「怎么获得徽章/手办」后建表或映射到 `gacha_records`，接好后删掉这个开关 |
+| 中 | **收藏：展品手账浮层** | 本步未做。点展品弹出「获得时间 / 来自哪个项目奖励 / 专属文案」，需要先有数据来源（卡牌可从 `gacha_records.created_at` 与 `source` 取） |
+| 中 | **收藏：新展品入场动画** | 本步未做。获得新展品时从盒子里弹出并落位 |
+| 中 | **收藏：美术通道** | 手办目前是虚线人形占位、徽章是线稿 + CSS 渐变、卡背是 CSS 灰底；后续按 `public/美术/` 规则补图（手办建议透明底 PNG，站姿统一） |
+| 低 | **盲盒.png 右下角白影** | 放大到展柜尺寸（150px）能看见盒子右下有一小块白色残影，是图片自带的；缩小到 16px 图标时看不出来。要修需重新抠一次这张图 |
+| 低 | **开盒入口暂时消失** | 按所有者决定，盲盒页删除后「元气开盒 / 稀有券开盒」按钮暂时没有入口，元气与稀有券目前花不出去；稀有券领取按钮原本在图鉴页，也一并消失，等后续再安排 |
+| ✅ | ~~**打卡：元气粒子动效**~~ | ✅ 2026-12-12 完成：首次打卡后从今天的格子飞出橘色「+2」（`animate-fly`，CSS 变量传 dx/dy，带弧线），落地时元气条扩散一圈暖光（`animate-land`）；改同一天不加分、不飞。尊重 `prefers-reduced-motion` |
 | ✅ | ~~打卡：接真实后端~~ | 2026-12-12 完成：新增 `public.day_checkins`（主键 user_id+day，RLS 只读写自己的），`api.js` 增 `listDayCheckins` / `saveDayCheckin`；首次打卡 +2 元气并记 `energy_ledger`，改同一天不再加。**代码已上线，但所有者必须在 Supabase 重跑一次 `supabase/schema.sql` 建表，否则页面顶部会提示「打卡还差一张表」** |
 | 中 | 打卡：小元半身治愈插图 | 统计句左侧现用 🌱 圆形占位，需要一张透明背景半身 PNG（放 `public/美术/图标/`） |
 | 中 | 打卡：悬停便利贴自测 | 已实现（悬停已打卡格子出便签 + 尖角，靠右两列左对齐、末两行向上翻）。所有者需鼠标实测小屏是否被裁 |
@@ -240,6 +250,12 @@ npm run preview
 | 打卡页左栏 | 只保留日期头、打卡按钮、当天记录、「今日待办」与连续打卡小结；「今日待办」与待办页同口径（未完成的习惯/一次性日常 + 进行中的项目），只读列出、点击去待办页完成；不放「最近获得」和任何件数统计 |
 | 盲盒图标 | 三种掉落图标统一用 `public/美术/图标/` 下的实拍图（盲卡/盲袋/盲盒各一张），由 `BoxIcon` 组件按类型渲染、`object-contain` 保比例，尺寸由调用处传 `size`（列表 16px、结算 18px、新建奖励卡 64px）；图片必须是**透明背景**（摄影灰底已抠掉、投影也去掉，只留 1～2px 羽化边），否则奶油色框里会看到白边；成品为 320px 调色板 PNG，原图存 `.tmp/源图/图标/` |
 | 日常数据 | 新表 `routines`（名称 + 习惯开关）与 `routine_logs`（`routine_id + day` 唯一，带 `energy_awarded`）；旧的 `tasks` / `task_steps` 数据已按所有者决定清空，代码不再读写旧看板数据 |
+| 收藏页位置 | 取代原 `/collection`（图鉴），导航「收藏」放在「待办」与「我的」之间；盲盒、图鉴、小屋三页及 `/gacha` `/hut` 路由已删除，不保留跳转 |
+| 收藏展室 | 三个 Tab：卡牌展室 / 徽章展室 / 手办展室；右上角显示收藏等级 + 该等级进度条；每个展室顶部显示该系列收集进度（如「元气假日系列 2/5」） |
+| 收藏等级 | 展品总数（卡牌去重 + 徽章 + 手办）每满 5 件升一级，Lv.1 起步，等级名统一「元气收藏家」；进度条显示本级进度，并写「已收 N 件 · 再收 M 件升到 Lv.N+1」 |
+| 收藏占位数据 | 徽章 8 格（名称「徽章 01」~「徽章 08」）、手办「元气假日系列」5 款（基础款 / 海岛 / 露营 / 音乐节 / 午夜电影）写在 `src/data/collection.js`；页面右上角「预览已获得」是**临时开关**，接好真实数据后必须删掉 |
+| 收藏展室视觉 | 展室底是 CSS 织的绒布（`.showcase-velvet`）、展示台是木纹圆盘（`.showcase-desk`），不占美术资源；卡牌未获得为灰卡背（☀ + 攒攒元气），已获得悬停做 rotateX/rotateY 伪 3D 与高光扫过；徽章未获得为灰色线稿，已获得为金属渐变 + 反光扫过；手办未获得是完整盲盒 + 「？」，已获得是盒身截短 + 盒口暗影 + 手办站在盒口，悬停整组左右摆 |
+| 开盒入口 | 盲盒页删除后暂时没有入口（元气与稀有券暂时花不出去），等所有者后续安排，不自行加按钮 |
 
 ---
 
@@ -264,18 +280,18 @@ npm run preview
 ├─ .env.example  .env.local（不入库）  .gitignore
 ├─ index.html  vite.config.js  package.json
 ├─ public/_redirects
-├─ public/美术/  卡面/ 背景（今日.jpg 封面；打卡/待办/盲盒/图鉴/小屋/我的.jpg 各页背景，目前均为打卡图副本）/ 图标/ 小屋/（图片用中文文件名，放进去自动生效）
+├─ public/美术/  卡面/ 背景（今日.jpg 封面；打卡/待办/收藏/我的.jpg 等各页背景，目前均为打卡图副本）/ 图标/ 小屋/（图片用中文文件名，放进去自动生效）
 ├─ scripts/deploy-pages.mjs  一键发布（npm run deploy:pages）
 ├─ supabase/schema.sql   全库结构与 RLS（可重复执行；待办接库后需重跑一次，含 task_steps）
 ├─ supabase/functions/wbs-suggest/index.ts   AI 拆 WBS 云函数（Dashboard 里粘贴部署）
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  App.jsx  index.css
-   ├─ components/ NavBar  MonthlyMeter  RoutineModal  RoutineRow  ProjectModal  ProjectCard  ProjectDetail  SettlementModal  ConfirmDialog  CardFace  GachaModal  Toast  CheckinCalendar  CheckinModal（TaskCard / TaskRow / TaskDrawer / TaskNote / TaskDetail 已不再被引用，留着未删）
+   ├─ components/ NavBar  MonthlyMeter  RoutineModal  RoutineRow  ProjectModal  ProjectCard  ProjectDetail  SettlementModal  ConfirmDialog  CardFace  BoxIcon  GachaModal  Toast  CheckinCalendar  CheckinModal  ShowroomCard  BadgeSlot  FigureStage（TaskCard / TaskRow / TaskDrawer / TaskNote / TaskDetail 已不再被引用，留着未删）
    ├─ context/AuthContext.jsx
-   ├─ data/cards.js
+   ├─ data/cards.js  data/collection.js（收藏展室占位清单）
    ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  dates.js  image.js  wbs.js  board.js（board.js 仅旧待办遗留）
-   └─ pages/ Login  Today（封面）  Todo（打卡 + 旧待办列表）  Goals（待办：今日待办 / 日常事务 / 我的项目）  Gacha  Collection  Hut  Stats
+   └─ pages/ Login  Today（封面）  Todo（打卡 + 旧待办列表）  Goals（待办：今日待办 / 日常事务 / 我的项目）  Showroom（收藏：三大展室）  Stats
 ```
 
 ---

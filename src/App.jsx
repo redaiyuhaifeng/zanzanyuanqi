@@ -6,9 +6,7 @@ import Login from './pages/Login'
 import Today from './pages/Today'
 import Todo from './pages/Todo'
 import Goals from './pages/Goals'
-import Gacha from './pages/Gacha'
-import Collection from './pages/Collection'
-import Hut from './pages/Hut'
+import Showroom from './pages/Showroom'
 import Stats from './pages/Stats'
 
 function Splash() {
@@ -99,9 +97,7 @@ export default function App() {
           <Route path="/" element={<Today />} />
           <Route path="/todo" element={<Todo />} />
           <Route path="/goals" element={<Goals />} />
-          <Route path="/gacha" element={<Gacha />} />
-          <Route path="/collection" element={<Collection />} />
-          <Route path="/hut" element={<Hut />} />
+          <Route path="/collection" element={<Showroom />} />
           <Route path="/stats" element={<Stats />} />
         </Route>
 
