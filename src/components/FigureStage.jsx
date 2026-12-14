@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { FIGURE_BASELINE, figureFrames, iconUrl } from '../lib/assets'
 
-const BOX_ART = iconUrl('盲盒.png')
+const BOX_ART = `${iconUrl('盲盒.png')}?v=2`
 
 // 手办展示台：未获得是立在台面上的未拆盲盒，已获得是掀开盒盖、手办站在盒口
 // 有美术的手办显示转台的第一帧，点开可以拖动转一圈；还没有图的仍是虚线人形占位
