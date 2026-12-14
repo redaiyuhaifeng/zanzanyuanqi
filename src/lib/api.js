@@ -1,8 +1,8 @@
 import { supabase } from './supabase'
-import { drawCard } from './gacha'
+import { drawCard, drawShopItem } from './gacha'
 import { CHECKIN_ENERGY, ENERGY_THRESHOLD, PROJECT_STEP_ENERGY, ROUTINE_ENERGY, ROUTINE_ENERGY_LIMIT } from './constants'
 import { currentStreak, isoWeekKey, weekDoneCount } from './stats'
-import { collectionLevel, collectionPoints, LEVEL_REWARD_ENERGY } from '../data/collection'
+import { collectionLevel, collectionPoints, LEVEL_REWARD_ENERGY, SHOP_GOODS } from '../data/collection'
 
 export async function getProfile(userId) {
   const { data, error } = await supabase
@@ -346,6 +346,32 @@ export async function listCollectionRecords() {
   return data ?? []
 }
 
+// 收藏积分跨过整百：按跨过的级数补发 66 元气/级，并记下已结算等级
+async function settleLevelReward(userId, totalPoints) {
+  const level = collectionLevel(totalPoints)
+  const profile = await getProfile(userId)
+  const settledLevel = profile?.collection_level ?? 1
+  if (level <= settledLevel) return 0
+
+  const energyReward = (level - settledLevel) * LEVEL_REWARD_ENERGY
+
+  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
+    user_id: userId,
+    delta: energyReward,
+    reason: 'reward',
+    note: `收藏等级升到 Lv.${level}`,
+  })
+  if (ledgerError) throw ledgerError
+
+  const { error: profileError } = await supabase
+    .from('profiles')
+    .update({ energy: (profile?.energy ?? 0) + energyReward, collection_level: level })
+    .eq('id', userId)
+  if (profileError) throw profileError
+
+  return energyReward
+}
+
 // 记一件展品：首次按品质给分、重复减半；跨过整百积分自动升一级并发 66 元气
 async function recordCollectionItem(userId, { itemType, itemId, quality = 'normal', source = 'gacha' }, previousRecords = null) {
   const previous = previousRecords ?? (await listCollectionRecords())
@@ -367,28 +393,7 @@ async function recordCollectionItem(userId, { itemType, itemId, quality = 'norma
 
   const totalPoints = previous.reduce((sum, record) => sum + (record.points || 0), 0) + points
   const level = collectionLevel(totalPoints)
-
-  const profile = await getProfile(userId)
-  const settledLevel = profile?.collection_level ?? 1
-  let energyReward = 0
-
-  if (level > settledLevel) {
-    energyReward = (level - settledLevel) * LEVEL_REWARD_ENERGY
-
-    const { error: ledgerError } = await supabase.from('energy_ledger').insert({
-      user_id: userId,
-      delta: energyReward,
-      reason: 'reward',
-      note: `收藏等级升到 Lv.${level}`,
-    })
-    if (ledgerError) throw ledgerError
-
-    const { error: profileError } = await supabase
-      .from('profiles')
-      .update({ energy: (profile?.energy ?? 0) + energyReward, collection_level: level })
-      .eq('id', userId)
-    if (profileError) throw profileError
-  }
+  const energyReward = await settleLevelReward(userId, totalPoints)
 
   return { points, isDuplicate, totalPoints, level, energyReward }
 }
@@ -467,6 +472,128 @@ export async function useRareTicket(userId) {
   if (error) throw error
 
   return openGacha(userId, 'ticket', { forceRare: true })
+}
+
+// ---------------- 店铺 ----------------
+
+// 待拆物品（未拆开的，按购买先后）
+export async function listShopItems() {
+  const { data, error } = await supabase
+    .from('shop_items')
+    .select('*')
+    .eq('status', 'unopened')
+    .order('created_at', { ascending: true })
+
+  if (error) throw error
+  return data ?? []
+}
+
+// 用元气买一个商品，先放进待拆，不立刻抽
+export async function buyShopItem(userId, kind) {
+  const goods = SHOP_GOODS.find((item) => item.kind === kind)
+  if (!goods) throw new Error('找不到这个商品')
+
+  const profile = await getProfile(userId)
+  if (!profile) throw new Error('找不到个人信息')
+  const energy = profile.energy ?? 0
+  if (energy < goods.price) throw new Error(`元气还差 ${goods.price - energy} 点`)
+
+  const nextEnergy = energy - goods.price
+  const { error: profileError } = await supabase
+    .from('profiles')
+    .update({ energy: nextEnergy })
+    .eq('id', userId)
+  if (profileError) throw profileError
+
+  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
+    user_id: userId,
+    delta: -goods.price,
+    reason: 'gacha',
+    note: `购买${goods.label}`,
+  })
+  if (ledgerError) throw ledgerError
+
+  const { error: itemError } = await supabase.from('shop_items').insert({
+    user_id: userId,
+    kind,
+  })
+  if (itemError) throw itemError
+
+  return { energy: nextEnergy }
+}
+
+// 拆开 count 个同一种待拆物品：每个独立按概率抽，结果进收藏并计积分
+export async function openShopItems(userId, kind, count = 1) {
+  const goods = SHOP_GOODS.find((item) => item.kind === kind)
+  if (!goods) throw new Error('找不到这个商品')
+
+  const amount = Math.max(1, Math.floor(count))
+  const unopened = (await listShopItems()).filter((item) => item.kind === kind)
+  if (unopened.length < amount) throw new Error('待拆数量不够')
+
+  const batch = unopened.slice(0, amount)
+  const previous = await listCollectionRecords()
+  const owned = new Set(previous.map((record) => record.item_id))
+
+  const collectionRows = []
+  const gachaRows = []
+  const results = []
+  let totalPoints = previous.reduce((sum, record) => sum + (record.points || 0), 0)
+
+  for (let i = 0; i < amount; i += 1) {
+    const drawn = drawShopItem(kind, owned)
+    const isDuplicate = owned.has(drawn.itemId)
+    owned.add(drawn.itemId)
+
+    const points = collectionPoints(drawn.itemType, drawn.quality, isDuplicate)
+    totalPoints += points
+
+    collectionRows.push({
+      user_id: userId,
+      item_type: drawn.itemType,
+      item_id: drawn.itemId,
+      quality: drawn.quality,
+      points,
+      is_duplicate: isDuplicate,
+      source: 'shop',
+    })
+
+    if (drawn.itemType === 'card') {
+      gachaRows.push({
+        user_id: userId,
+        card_id: drawn.itemId,
+        rarity: drawn.card.rarity,
+        source: 'energy',
+      })
+    }
+
+    results.push({ ...drawn, points, isDuplicate })
+  }
+
+  const now = new Date().toISOString()
+  const { error: markError } = await supabase
+    .from('shop_items')
+    .update({ status: 'opened', opened_at: now })
+    .in('id', batch.map((item) => item.id))
+  if (markError) throw markError
+
+  const { error: collectionError } = await supabase.from('collection_records').insert(collectionRows)
+  if (collectionError) throw collectionError
+
+  if (gachaRows.length > 0) {
+    const { error: gachaError } = await supabase.from('gacha_records').insert(gachaRows)
+    if (gachaError) throw gachaError
+  }
+
+  const energyReward = await settleLevelReward(userId, totalPoints)
+
+  return {
+    items: results,
+    pointsGained: results.reduce((sum, item) => sum + item.points, 0),
+    totalPoints,
+    level: collectionLevel(totalPoints),
+    energyReward,
+  }
 }
 
 // ---------------- 统计与里程碑 ----------------

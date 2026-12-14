@@ -1,7 +1,16 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { useAuth } from '../context/AuthContext'
+import BoxIcon from './BoxIcon'
+import Toast from './Toast'
+import { SHOP_GOODS } from '../data/collection'
+import { buyShopItem } from '../lib/api'
 
-// 店铺弹窗：先做空壳，具体商品后续再接
+// 店铺：三个货架格，用元气购买后放进「我的 · 待拆」
 export default function ShopModal({ open, onClose }) {
+  const { user, profile, refreshProfile } = useAuth()
+  const [buying, setBuying] = useState(null)
+  const [flash, setFlash] = useState('')
+
   useEffect(() => {
     if (!open) return undefined
     const onKey = (event) => {
@@ -33,56 +42,168 @@ export default function ShopModal({ open, onClose }) {
     }
   }, [open])
 
+  useEffect(() => {
+    if (!flash) return undefined
+    const timer = setTimeout(() => setFlash(''), 2400)
+    return () => clearTimeout(timer)
+  }, [flash])
+
   if (!open) return null
 
+  const energy = profile?.energy ?? 0
+
+  async function handleBuy(goods) {
+    if (!user || buying) return
+    if (energy < goods.price) {
+      setFlash(`元气还差 ${goods.price - energy} 点`)
+      return
+    }
+
+    setBuying(goods.kind)
+    try {
+      await buyShopItem(user.id, goods.kind)
+      await refreshProfile()
+      setFlash(`已购买${goods.label}，已放入我的 · 待拆`)
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBuying(null)
+    }
+  }
+
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center overflow-hidden p-4">
-      <div
-        onClick={onClose}
-        aria-hidden
-        className="absolute inset-0 bg-[#3a2e28]/45 backdrop-blur-[2px]"
-      />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="店铺"
-        className="relative w-[min(92vw,400px)] animate-pop rounded-[26px] border border-white/70 bg-[#fffdf7] p-6 shadow-[0_28px_54px_-30px_rgba(58,46,40,0.6),0_2px_0_#f0e3d6]"
-      >
-        <button
-          type="button"
+    <>
+      <div className="fixed inset-0 z-[70] grid place-items-center overflow-hidden p-3 sm:p-4">
+        <div
           onClick={onClose}
-          aria-label="关闭"
-          className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full bg-cream text-lg leading-none text-ink-soft transition-colors hover:bg-[#f6e9da] hover:text-ink"
+          aria-hidden
+          className="absolute inset-0 bg-[#3a2e28]/50 backdrop-blur-[2px]"
+        />
+
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="店铺"
+          className="relative max-h-[90vh] w-[min(95vw,860px)] animate-pop overflow-y-auto rounded-[28px] border border-white/70 bg-[#fffdf7] p-4 shadow-[0_30px_60px_-32px_rgba(58,46,40,0.65),0_2px_0_#f0e3d6] sm:p-6"
         >
-          ×
-        </button>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-sun-soft text-sun">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-[19px] w-[19px]"
+                  aria-hidden
+                >
+                  <path d="M4 10V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9" />
+                  <path d="M3.5 10 5 5.5h14L20.5 10" />
+                  <path d="M3.5 10a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0" />
+                  <path d="M10 20v-5h4v5" />
+                </svg>
+              </span>
+              <h2 className="text-[19px] font-medium">店铺</h2>
+            </div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-sun-soft text-sun">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-[19px] w-[19px]"
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-1.5 rounded-full bg-sun-soft px-3.5 py-1.5 text-[14px] font-semibold tabular-nums text-[#a3611c]">
+                <span aria-hidden>☀</span>
+                {energy}
+                <span className="text-[12px] font-normal">元气</span>
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="关闭"
+                className="grid h-8 w-8 place-items-center rounded-full bg-cream text-lg leading-none text-ink-soft transition-colors hover:bg-[#f6e9da] hover:text-ink"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-5 rounded-[24px] border border-[#e7d3b4] bg-gradient-to-b from-[#f6e8d2] to-[#efdcc2] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] sm:p-5">
+            <div
               aria-hidden
-            >
-              <path d="M4 10V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9" />
-              <path d="M3.5 10 5 5.5h14L20.5 10" />
-              <path d="M3.5 10a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0" />
-              <path d="M10 20v-5h4v5" />
-            </svg>
-          </span>
-          <h2 className="text-[17px] font-medium">店铺</h2>
-        </div>
+              className="mx-1 h-2.5 rounded-full bg-gradient-to-b from-[#e0bf92] via-[#c69b67] to-[#a97e50] shadow-[0_5px_8px_-4px_rgba(90,66,45,0.55)]"
+            />
 
-        <div className="mt-5 grid min-h-[150px] place-items-center rounded-[18px] border border-dashed border-line bg-cream/60 px-4 text-center">
-          <p className="text-sm text-ink-soft">店铺正在准备中，敬请期待。</p>
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-5">
+              {SHOP_GOODS.map((goods) => {
+                const affordable = energy >= goods.price
+                const pending = buying === goods.kind
+
+                return (
+                  <div
+                    key={goods.kind}
+                    className="flex flex-col overflow-hidden rounded-[18px] border border-[#e6d1b3] bg-white/50 shadow-[0_16px_26px_-22px_rgba(90,66,45,0.75)]"
+                  >
+                    <div className="relative flex h-[168px] items-end justify-center bg-gradient-to-b from-[#fffaf0] to-[#f7ead7] px-4 pb-2">
+                      <span
+                        aria-hidden
+                        className="absolute inset-0 opacity-60"
+                        style={{
+                          backgroundImage:
+                            'repeating-linear-gradient(90deg, rgba(190,152,112,0.16) 0 1px, transparent 1px 14px)',
+                        }}
+                      />
+                      <span
+                        aria-hidden
+                        className="absolute bottom-1 left-1/2 h-4 w-[62%] -translate-x-1/2 rounded-[50%] bg-[#8a6a48]/25 blur-[4px]"
+                      />
+                      <BoxIcon
+                        type={goods.kind}
+                        size={122}
+                        className="relative drop-shadow-[0_10px_12px_rgba(122,94,60,0.25)]"
+                      />
+                    </div>
+
+                    <div
+                      aria-hidden
+                      className="h-3 bg-gradient-to-b from-[#e5c69b] via-[#caa06d] to-[#a98052] shadow-[0_7px_9px_-5px_rgba(90,66,45,0.65)]"
+                    />
+
+                    <div className="flex flex-1 flex-col items-center gap-1.5 px-4 pb-4 pt-3.5">
+                      <p className="text-[15px] font-medium text-ink">{goods.label}</p>
+                      <p className="text-[13px] tabular-nums text-ink-soft">
+                        {goods.price} 元气 / 个
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleBuy(goods)}
+                        disabled={pending || !affordable}
+                        className={[
+                          'mt-1.5 w-full max-w-[168px] rounded-2xl py-2 text-sm font-medium transition-all duration-200',
+                          affordable
+                            ? 'bg-sun text-white shadow-[0_10px_18px_-12px_rgba(245,158,66,0.95)] hover:brightness-[1.03] active:scale-[0.98]'
+                            : 'cursor-not-allowed bg-[#ece0d2] text-[#b3a292]',
+                        ].join(' ')}
+                      >
+                        {pending ? '购买中…' : affordable ? '购买' : '元气不足'}
+                      </button>
+                      {!affordable && (
+                        <p className="text-[11px] text-[#b08968]">
+                          还差 {goods.price - energy} 元气
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div
+              aria-hidden
+              className="mx-1 mt-5 h-2.5 rounded-full bg-gradient-to-b from-[#e0bf92] via-[#c69b67] to-[#a97e50] shadow-[0_5px_8px_-4px_rgba(90,66,45,0.55)]"
+            />
+          </div>
         </div>
       </div>
-    </div>
+
+      <Toast text={flash} />
+    </>
   )
 }

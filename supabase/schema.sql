@@ -411,3 +411,38 @@ grant select, insert, update, delete on public.collection_records to authenticat
 
 -- 收藏等级已结算到哪一级，用来发「每升一级 66 元气」且不重复发
 alter table public.profiles add column if not exists collection_level integer not null default 1;
+
+-- ---------------------------------------------------------------
+-- 10. shop_items：店铺待拆物品（每买一个写一条，拆开后标记 opened）
+-- ---------------------------------------------------------------
+create table if not exists public.shop_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  kind text not null check (kind in ('card', 'bag', 'box')),
+  status text not null default 'unopened' check (status in ('unopened', 'opened')),
+  created_at timestamptz not null default now(),
+  opened_at timestamptz
+);
+
+create index if not exists shop_items_user_idx
+  on public.shop_items (user_id, status, kind, created_at);
+
+alter table public.shop_items enable row level security;
+
+drop policy if exists shop_items_select_own on public.shop_items;
+create policy shop_items_select_own on public.shop_items
+  for select using (auth.uid() = user_id);
+
+drop policy if exists shop_items_insert_own on public.shop_items;
+create policy shop_items_insert_own on public.shop_items
+  for insert with check (auth.uid() = user_id);
+
+drop policy if exists shop_items_update_own on public.shop_items;
+create policy shop_items_update_own on public.shop_items
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists shop_items_delete_own on public.shop_items;
+create policy shop_items_delete_own on public.shop_items
+  for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.shop_items to authenticated;

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
+import UnopenedPanel from '../components/UnopenedPanel'
 import {
   listCheckins,
   listEnergyLedger,
   listGachaRecords,
+  listShopItems,
   listTasks,
   updateNickname,
 } from '../lib/api'
@@ -23,6 +25,7 @@ export default function Stats() {
   const [checkins, setCheckins] = useState([])
   const [ledger, setLedger] = useState([])
   const [records, setRecords] = useState([])
+  const [shopItems, setShopItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -70,17 +73,24 @@ export default function Stats() {
   }
 
   const load = useCallback(async () => {
-    const [nextTasks, nextCheckins, nextLedger, nextRecords] = await Promise.all([
+    const [nextTasks, nextCheckins, nextLedger, nextRecords, nextShopItems] = await Promise.all([
       listTasks(),
       listCheckins(),
       listEnergyLedger(),
       listGachaRecords(),
+      listShopItems(),
     ])
     setTasks(nextTasks)
     setCheckins(nextCheckins)
     setLedger(nextLedger)
     setRecords(nextRecords)
+    setShopItems(nextShopItems)
   }, [])
+
+  const reloadAfterOpen = useCallback(async () => {
+    await load()
+    await refreshProfile()
+  }, [load, refreshProfile])
 
   useEffect(() => {
     load()
@@ -176,6 +186,13 @@ export default function Stats() {
           </div>
         ))}
       </div>
+
+      <UnopenedPanel
+        items={shopItems}
+        loading={loading}
+        userId={user?.id}
+        onOpened={reloadAfterOpen}
+      />
 
       <section className="rounded-3xl border border-line bg-white p-6">
         <div className="flex items-end justify-between">

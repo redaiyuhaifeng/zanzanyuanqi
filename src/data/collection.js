@@ -13,9 +13,18 @@ export const BADGE_SERIES = {
   folder: '学习进行中',
 }
 
-export const BADGES = ['刷题达人', '早八挣扎', '期末必胜', '考神附体', '阅读时光'].map(
-  (name, index) => ({ id: `study-${String(index + 1).padStart(2, '0')}`, name }),
-)
+const BADGE_DEFS = [
+  { name: '刷题达人', quality: 'normal' },
+  { name: '早八挣扎', quality: 'normal' },
+  { name: '期末必胜', quality: 'normal' },
+  { name: '考神附体', quality: 'energy' },
+  { name: '阅读时光', quality: 'normal' },
+]
+
+export const BADGES = BADGE_DEFS.map((badge, index) => ({
+  id: `study-${String(index + 1).padStart(2, '0')}`,
+  ...badge,
+}))
 
 export const FIGURE_SERIES = {
   key: 'holiday',
@@ -41,6 +50,16 @@ export const COLLECTION_POINTS = {
 export const LEVEL_POINTS = 100
 export const LEVEL_REWARD_ENERGY = 66
 export const LEVEL_TITLE = '元气收藏家'
+
+// 抽取时出元气品质的概率：1%（约每 100 次出 1 次）
+export const ENERGY_QUALITY_RATE = 0.01
+
+// 店铺商品：盲卡只出卡牌、盲袋只出徽章、盲盒只出手办
+export const SHOP_GOODS = [
+  { kind: 'card', label: '随机盲卡', price: 18 },
+  { kind: 'bag', label: '随机盲袋', price: 58 },
+  { kind: 'box', label: '随机盲盒', price: 98 },
+]
 
 export function collectionPoints(itemType, quality = 'normal', isDuplicate = false) {
   const table = COLLECTION_POINTS[itemType] || {}
