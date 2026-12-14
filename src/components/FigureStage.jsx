@@ -37,7 +37,7 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
         onMouseLeave={handleLeave}
       >
         <div
-          className="relative mx-auto h-[300px] w-[124px]"
+          className="relative mx-auto h-[274px] w-[124px]"
           style={{
             transform: 'rotateY(var(--sway, 0deg))',
             transformStyle: 'preserve-3d',
@@ -49,7 +49,7 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
               {/* 盒口的暖光 */}
               <span
                 aria-hidden
-                className="absolute bottom-[124px] left-1/2 h-14 w-[92px] -translate-x-1/2 rounded-full bg-[#ffcf8f]/55 blur-[12px]"
+                className="absolute bottom-[98px] left-1/2 h-14 w-[92px] -translate-x-1/2 rounded-full bg-[#ffcf8f]/55 blur-[12px]"
               />
 
               {/* 手办本体：有图就显示正面，点开 360° 转动；没图仍是虚线人形 */}
@@ -60,7 +60,7 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
                     onOpen?.({ kind: 'figure', name: figure.name, views })
                   }
                   aria-label={`查看 ${figure.name}`}
-                  className="absolute inset-x-0 bottom-[128px] flex cursor-zoom-in justify-center border-0 bg-transparent p-0"
+                  className="absolute inset-x-0 bottom-[102px] flex cursor-zoom-in justify-center border-0 bg-transparent p-0"
                   style={{ transform: 'translateX(var(--shift, 0px))' }}
                 >
                   <img
@@ -76,7 +76,7 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
                 <svg
                   viewBox="0 0 56 96"
                   aria-hidden
-                  className="absolute bottom-[128px] left-1/2 h-[96px] w-[52px] -translate-x-1/2 drop-shadow-[0_6px_8px_rgba(120,90,60,0.22)]"
+                  className="absolute bottom-[102px] left-1/2 h-[96px] w-[52px] -translate-x-1/2 drop-shadow-[0_6px_8px_rgba(120,90,60,0.22)]"
                   style={{ transform: 'translateX(calc(-50% + var(--shift, 0px)))' }}
                 >
                   <g fill="#e9c398" stroke="#9c7048" strokeWidth="2" strokeDasharray="5 3">
@@ -91,14 +91,14 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
                 src={BOX_ART}
                 alt=""
                 aria-hidden
-                className="absolute bottom-[26px] left-1/2 h-[150px] w-[122px] -translate-x-1/2 object-contain mix-blend-multiply"
+                className="absolute bottom-0 left-1/2 h-[150px] w-[122px] -translate-x-1/2 object-contain mix-blend-multiply"
                 style={{ clipPath: 'inset(30% 0 0 0)' }}
               />
 
               {/* 盒口内部的一点暗影，让「打开」看得出来 */}
               <span
                 aria-hidden
-                className="absolute bottom-[125px] left-1/2 h-[12px] w-[104px] -translate-x-1/2 rounded-[50%] bg-[#6b4a2f]/45 blur-[1px]"
+                className="absolute bottom-[99px] left-1/2 h-[12px] w-[104px] -translate-x-1/2 rounded-[50%] bg-[#6b4a2f]/45 blur-[1px]"
               />
             </>
           ) : (
@@ -108,7 +108,7 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
                 alt=""
                 aria-hidden
                 className={[
-                  'absolute bottom-[26px] left-1/2 h-[150px] w-[122px] -translate-x-1/2 object-contain mix-blend-multiply',
+                  'absolute bottom-0 left-1/2 h-[150px] w-[122px] -translate-x-1/2 object-contain mix-blend-multiply',
                   'drop-shadow-[0_12px_16px_rgba(120,90,60,0.28)]',
                   'transition-transform duration-300 ease-out group-hover:-translate-y-1',
                 ].join(' ')}
