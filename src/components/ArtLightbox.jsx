@@ -35,7 +35,9 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
 
   if (!open || !src) return null
 
-  const limit = kind === 'badge' ? 7 : 9
+  const isBadge = kind === 'badge'
+  // 徽章是个圆盘，转得明显一点才看得出立体；卡面还是收着，避免晃眼
+  const limit = isBadge ? 16 : 9
 
   // 高光层整体套一层遮罩：遮罩尺寸跟图片框完全一致，光才只落在画面本身，
   // 不会因为反光条比画面更宽而在图外露出发白的方块
@@ -50,7 +52,8 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
     WebkitMaskPosition: 'center',
   }
 
-  // 大图上倾斜幅度收小一点，避免晃眼
+  // 大图上倾斜幅度收小一点，避免晃眼；同时把鼠标偏离中心的像素量记下来，
+  // 徽章的投影靠它朝反方向挪，看起来才像一块浮起来的圆牌
   function handleMove(event) {
     const el = frameRef.current
     if (!el) return
@@ -59,6 +62,8 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
     const py = (event.clientY - rect.top) / rect.height - 0.5
     el.style.setProperty('--tilt-x', `${(-py * limit).toFixed(2)}deg`)
     el.style.setProperty('--tilt-y', `${(px * limit).toFixed(2)}deg`)
+    el.style.setProperty('--shift-x', `${(px * 22).toFixed(1)}px`)
+    el.style.setProperty('--shift-y', `${(py * 18).toFixed(1)}px`)
     el.style.setProperty('--shine-x', `${((px + 0.5) * 100).toFixed(1)}%`)
     el.style.setProperty('--shine-y', `${((py + 0.5) * 100).toFixed(1)}%`)
   }
@@ -68,6 +73,8 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
     if (!el) return
     el.style.setProperty('--tilt-x', '0deg')
     el.style.setProperty('--tilt-y', '0deg')
+    el.style.setProperty('--shift-x', '0px')
+    el.style.setProperty('--shift-y', '0px')
   }
 
   return (
@@ -89,13 +96,20 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
           onMouseMove={handleMove}
           onMouseLeave={handleLeave}
           className={[
-            'group relative rounded-[18px]',
-            'drop-shadow-[0_28px_44px_rgba(38,26,18,0.55)]',
-            'transition-transform duration-200 ease-out will-change-transform',
+            'group relative rounded-[18px] will-change-transform',
+            isBadge
+              ? 'transition-[transform,filter] duration-100 ease-out'
+              : 'drop-shadow-[0_28px_44px_rgba(38,26,18,0.55)] transition-transform duration-200 ease-out',
           ].join(' ')}
           style={{
-            transform: 'rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg))',
+            // 徽章额外抬到画面前方（translateZ），配合下面的动态投影，才不像一张平贴的纸
+            transform: isBadge
+              ? 'rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateZ(26px)'
+              : 'rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg))',
             transformStyle: 'preserve-3d',
+            filter: isBadge
+              ? 'drop-shadow(calc(var(--shift-x, 0px) * -1.15) calc(26px + var(--shift-y, 0px) * -1) 34px rgba(38, 26, 18, 0.5))'
+              : undefined,
           }}
         >
           <img
@@ -116,6 +130,20 @@ export default function ArtLightbox({ open, onClose, kind = 'card', name = '', s
             className="pointer-events-none absolute inset-0 overflow-hidden"
             style={maskStyle}
           >
+            {/* 徽章先叠一层「圆盘感」：左上有一点点受光、靠边一圈压暗，
+                转到斜角时边缘的明暗差会跟着动，看着才像有弧度的金属牌 */}
+            {isBadge && (
+              <span
+                className="absolute inset-0"
+                style={{
+                  background: [
+                    'radial-gradient(circle at 32% 26%, rgba(255,255,255,0.2), rgba(255,255,255,0) 44%)',
+                    'radial-gradient(circle at 50% 50%, rgba(58,36,18,0) 62%, rgba(58,36,18,0.28) 100%)',
+                  ].join(', '),
+                }}
+              />
+            )}
+
             {/* 跟着鼠标走的高光 */}
             <span
               className="absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"

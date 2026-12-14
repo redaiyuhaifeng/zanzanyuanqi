@@ -43,7 +43,7 @@ const CARD = (id, name, series) => ({ id, name, series, rarity: 'common', imageU
 export const CARDS = [
   // ---------- 好运占卜 ----------
   CARD('fortune-01', '世界', 'fortune'),
-  CARD('fortune-02', '占卜师', 'fortune'),
+  CARD('fortune-02', '魔术师', 'fortune'),
   CARD('fortune-03', '太阳', 'fortune'),
   CARD('fortune-04', '星星', 'fortune'),
   CARD('fortune-05', '月亮', 'fortune'),
