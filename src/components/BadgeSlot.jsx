@@ -13,7 +13,7 @@ function MedalOutline({ className }) {
   )
 }
 
-export default function BadgeSlot({ badge, folder, owned }) {
+export default function BadgeSlot({ badge, folder, owned, onOpen }) {
   const candidates = badgeArtCandidates(folder, badge.name)
   const [tryIndex, setTryIndex] = useState(0)
 
@@ -23,39 +23,56 @@ export default function BadgeSlot({ badge, folder, owned }) {
 
   const showArt = tryIndex < candidates.length
 
+  const art = (
+    <>
+      <img
+        src={candidates[tryIndex]}
+        alt={badge.name}
+        className={[
+          'absolute inset-0 h-full w-full object-contain',
+          'transition-all duration-300 ease-out',
+          owned ? 'group-hover:-translate-y-0.5' : 'opacity-30 grayscale',
+        ].join(' ')}
+        onError={() => setTryIndex((i) => i + 1)}
+      />
+
+      {/* 悬停时一道反光从左上扫到右下，做出金属牌的感觉 */}
+      {owned && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
+        >
+          <span
+            className={[
+              'absolute inset-y-[-20%] left-[-45%] w-[32%] rotate-[18deg]',
+              'bg-gradient-to-r from-transparent via-white/70 to-transparent blur-[2px]',
+              'opacity-0 transition-all duration-[600ms] ease-out',
+              'group-hover:left-[115%] group-hover:opacity-100',
+            ].join(' ')}
+          />
+        </span>
+      )}
+    </>
+  )
+
   return (
     <figure className="group mx-auto flex w-full max-w-[136px] flex-col items-center gap-2 sm:max-w-[150px]">
       <div className="relative w-full">
         {showArt ? (
-          <div className="relative aspect-square w-full">
-            <img
-              src={candidates[tryIndex]}
-              alt={badge.name}
-              className={[
-                'absolute inset-0 h-full w-full object-contain',
-                'transition-all duration-300 ease-out',
-                owned ? 'group-hover:-translate-y-0.5' : 'opacity-30 grayscale',
-              ].join(' ')}
-              onError={() => setTryIndex((i) => i + 1)}
-            />
-
-            {/* 悬停时一道反光从左上扫到右下，做出金属牌的感觉 */}
-            {owned && (
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
-              >
-                <span
-                  className={[
-                    'absolute inset-y-[-20%] left-[-45%] w-[32%] rotate-[18deg]',
-                    'bg-gradient-to-r from-transparent via-white/70 to-transparent blur-[2px]',
-                    'opacity-0 transition-all duration-[600ms] ease-out',
-                    'group-hover:left-[115%] group-hover:opacity-100',
-                  ].join(' ')}
-                />
-              </span>
-            )}
-          </div>
+          owned ? (
+            <button
+              type="button"
+              onClick={() =>
+                onOpen?.({ kind: 'badge', name: badge.name, src: candidates[tryIndex] })
+              }
+              aria-label={`查看 ${badge.name}`}
+              className="relative block aspect-square w-full cursor-zoom-in p-0"
+            >
+              {art}
+            </button>
+          ) : (
+            <div className="relative aspect-square w-full">{art}</div>
+          )
         ) : (
           <div
             className={[

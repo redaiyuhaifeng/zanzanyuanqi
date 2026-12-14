@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import ArtLightbox from '../components/ArtLightbox'
 import BadgeSlot from '../components/BadgeSlot'
 import FigureStage from '../components/FigureStage'
 import ShowroomCard from '../components/ShowroomCard'
@@ -21,6 +22,7 @@ const NONE = new Set()
 export default function Showroom() {
   const [records, setRecords] = useState([])
   const [tab, setTab] = useState('card')
+  const [view, setView] = useState(null)
   const [loading, setLoading] = useState(true)
   const [flash, setFlash] = useState('')
 
@@ -168,6 +170,7 @@ export default function Showroom() {
                             key={card.id}
                             card={card}
                             owned={ownedCards.has(card.id)}
+                            onOpen={setView}
                           />
                         ))}
                       </div>
@@ -194,6 +197,7 @@ export default function Showroom() {
                     badge={badge}
                     folder={BADGE_SERIES.folder}
                     owned={ownedBadges.has(badge.id)}
+                    onOpen={setView}
                   />
                 ))}
               </div>
@@ -226,6 +230,14 @@ export default function Showroom() {
 
         <Toast text={flash} />
       </div>
+
+      <ArtLightbox
+        open={Boolean(view)}
+        kind={view?.kind}
+        name={view?.name}
+        src={view?.src}
+        onClose={() => setView(null)}
+      />
     </>
   )
 }

@@ -3,7 +3,7 @@ import { getSeries, RARITY_META } from '../data/cards'
 import { cardArtCandidates } from '../lib/assets'
 
 // 展柜里的一张卡：未获得是灰暗卡背，已获得跟着鼠标做伪 3D 倾斜 + 高光扫过
-export default function ShowroomCard({ card, owned }) {
+export default function ShowroomCard({ card, owned, onOpen }) {
   const meta = RARITY_META[card.rarity]
   const candidates = card.imageUrl
     ? [card.imageUrl]
@@ -41,12 +41,17 @@ export default function ShowroomCard({ card, owned }) {
     <figure className="group flex flex-col items-center gap-2">
       <div className="w-full [perspective:820px]">
         {owned ? (
-          <div
+          <button
+            type="button"
             ref={cardRef}
+            onClick={() =>
+              onOpen?.({ kind: 'card', name: card.name, src: candidates[tryIndex] })
+            }
+            aria-label={`查看 ${card.name}`}
             onMouseMove={handleMove}
             onMouseLeave={handleLeave}
             className={[
-              'relative aspect-[3/4] w-full overflow-hidden rounded-[14px] bg-gradient-to-b ring-1',
+              'relative block aspect-[3/4] w-full cursor-zoom-in overflow-hidden p-0 rounded-[14px] bg-gradient-to-b ring-1',
               'transition-transform duration-150 ease-out will-change-transform',
               'shadow-[0_14px_26px_-18px_rgba(122,106,96,0.85)]',
               meta.card,
@@ -90,7 +95,7 @@ export default function ShowroomCard({ card, owned }) {
                 'group-hover:left-[112%] group-hover:opacity-100',
               ].join(' ')}
             />
-          </div>
+          </button>
         ) : (
           <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[14px] bg-gradient-to-b from-[#cec3b7] to-[#b7aa9c] ring-1 ring-[#b0a293]">
             {/* 卡背的细斜纹，让灰色看起来像纸而不是色块 */}
