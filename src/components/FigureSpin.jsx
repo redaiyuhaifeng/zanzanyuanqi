@@ -1,41 +1,69 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FIGURE_BASELINE } from '../lib/assets'
 
-// 三帧伪 3D：正面 / 侧面 / 背面，每档 120°
-const STEP = 120
-// 快到下一档前的最后 30° 做交叉淡入，停手时一定落在某一档上，不会长期两张图叠着
-const FADE_FROM = STEP - 30
+// 转台帧序列：24 张图、每张 15°，所以每「档」就是 15°
+const STEP = 15
+// 快到下一帧前的最后几度做交叉淡入，转动看起来是连续的，停手时一定落在某一帧上
+const FADE_FROM = 11
 // 拖动 1px 转多少度
 const DRAG_SPEED = 1.1
+// 先加载这四帧就能转起来，其余帧在后台慢慢补
+const KEY_FRAMES = [0, 6, 12, 18]
 
 export default function FigureSpin({ views = [], name = '' }) {
   const [angle, setAngle] = useState(0)
   const [ready, setReady] = useState(false)
+  const [loaded, setLoaded] = useState(() => new Set())
   const angleRef = useRef(0)
   const dragRef = useRef(null)
   const rafRef = useRef(0)
   const traceRef = useRef({ t: 0, a: 0, v: 0 })
 
   const frameCount = views.length || 1
+  const viewsKey = useMemo(() => views.join('|'), [views])
+  // 帧列表只在打开某一款手办时变一次；用 ref 拿最新值，避免父组件重渲染换了数组就把预加载打断
+  const viewsRef = useRef(views)
+  viewsRef.current = views
 
-  // 三张图先预加载好，避免转的时候闪白
+  // 四张关键帧先并行加载，加载完就能转；剩下的按顺序在后台补齐
   useEffect(() => {
     let alive = true
-    let left = views.length
-    if (!left) return undefined
-    views.forEach((src) => {
-      const img = new Image()
-      const done = () => {
-        left -= 1
-        if (alive && left <= 0) setReady(true)
+    const done = new Set()
+    const finish = (index) => {
+      done.add(index)
+      if (alive) setLoaded(new Set(done))
+    }
+    const loadOne = (index) =>
+      new Promise((resolve) => {
+        const img = new Image()
+        const settle = () => {
+          finish(index)
+          resolve()
+        }
+        img.onload = settle
+        img.onerror = settle
+        img.src = viewsRef.current[index]
+      })
+
+    const list = viewsRef.current
+    if (!list.length) return undefined
+
+    const keys = KEY_FRAMES.filter((i) => i < list.length)
+    const rest = list.map((_, i) => i).filter((i) => !keys.includes(i))
+
+    Promise.all(keys.map(loadOne)).then(async () => {
+      if (!alive) return
+      setReady(true)
+      for (const index of rest) {
+        if (!alive) return
+        await loadOne(index)
       }
-      img.onload = done
-      img.onerror = done
-      img.src = src
     })
+
     return () => {
       alive = false
     }
-  }, [views])
+  }, [viewsKey])
 
   const stopAnim = useCallback(() => {
     if (rafRef.current) {
@@ -49,23 +77,30 @@ export default function FigureSpin({ views = [], name = '' }) {
     setAngle(((next % 360) + 360) % 360)
   }, [])
 
-  // 停手后吸附到最近的档位，保证最后只显示一张图
+  const animateTo = useCallback(
+    (target, duration = 260) => {
+      stopAnim()
+      const from = angleRef.current
+      if (Math.abs(target - from) < 0.05) {
+        apply(target)
+        return
+      }
+      const startedAt = performance.now()
+      const tick = (now) => {
+        const p = Math.min((now - startedAt) / duration, 1)
+        const ease = 1 - (1 - p) ** 3
+        apply(from + (target - from) * ease)
+        rafRef.current = p < 1 ? requestAnimationFrame(tick) : 0
+      }
+      rafRef.current = requestAnimationFrame(tick)
+    },
+    [apply, stopAnim],
+  )
+
+  // 停手后吸附到最近的一帧，保证最后只显示一张图
   const settle = useCallback(() => {
-    const from = angleRef.current
-    const target = Math.round(from / STEP) * STEP
-    if (Math.abs(target - from) < 0.05) {
-      apply(target)
-      return
-    }
-    const startedAt = performance.now()
-    const tick = (now) => {
-      const p = Math.min((now - startedAt) / 260, 1)
-      const ease = 1 - (1 - p) ** 3
-      apply(from + (target - from) * ease)
-      rafRef.current = p < 1 ? requestAnimationFrame(tick) : 0
-    }
-    rafRef.current = requestAnimationFrame(tick)
-  }, [apply])
+    animateTo(Math.round(angleRef.current / STEP) * STEP)
+  }, [animateTo])
 
   // 甩出去的惯性：速度按帧衰减，慢下来后吸附
   const spin = useCallback(
@@ -129,38 +164,56 @@ export default function FigureSpin({ views = [], name = '' }) {
   }
 
   function goTo(next) {
-    stopAnim()
     const from = angleRef.current
-    const target = next + Math.round((from - next) / 360) * 360
-    const startedAt = performance.now()
-    const tick = (now) => {
-      const p = Math.min((now - startedAt) / 320, 1)
-      const ease = 1 - (1 - p) ** 3
-      apply(from + (target - from) * ease)
-      rafRef.current = p < 1 ? requestAnimationFrame(tick) : 0
-    }
-    rafRef.current = requestAnimationFrame(tick)
+    animateTo(next + Math.round((from - next) / 360) * 360, 320)
+  }
+
+  // ←/→ 走一档
+  function step(delta) {
+    animateTo(Math.round(angleRef.current / STEP) * STEP + delta * STEP, 220)
   }
 
   function onKeyDown(event) {
     if (event.key === 'ArrowRight') {
       event.preventDefault()
-      stopAnim()
-      apply(Math.round(angleRef.current / STEP) * STEP + STEP)
+      step(1)
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault()
-      stopAnim()
-      apply(Math.round(angleRef.current / STEP) * STEP - STEP)
+      step(-1)
     }
   }
 
   useEffect(() => stopAnim, [stopAnim])
 
-  const index = Math.floor(angle / STEP) % frameCount
-  const rest = angle - Math.floor(angle / STEP) * STEP
+  // 取当前角度对应的帧；那张图还没加载好就先顶最近的一张已加载帧，避免转的时候闪白
+  const rawIndex = Math.floor(angle / STEP)
+  const rest = angle - rawIndex * STEP
   const blend = rest < FADE_FROM ? 0 : (rest - FADE_FROM) / (STEP - FADE_FROM)
-  const current = views[(index + frameCount) % frameCount]
-  const nextSrc = views[(index + 1) % frameCount]
+  const index = ((rawIndex % frameCount) + frameCount) % frameCount
+  const nextIndex = (index + 1) % frameCount
+
+  const pick = (target) => {
+    if (loaded.has(target)) return target
+    for (let offset = 1; offset < frameCount; offset += 1) {
+      const before = (target - offset + frameCount) % frameCount
+      if (loaded.has(before)) return before
+      const after = (target + offset) % frameCount
+      if (loaded.has(after)) return after
+    }
+    return target
+  }
+
+  const currentSrc = views[pick(index)]
+  const nextSrc = views[pick(nextIndex)]
+  const showNext = blend > 0 && nextSrc !== currentSrc
+
+  // 帧图是 1024×1024 的正方形，人物只占中间一条；把图按高度铺满、水平居中，
+  // 再往下推一个「画面底边到脚底」的距离，脚就正好落在展台面上
+  const frameStyle = {
+    height: '100%',
+    width: 'auto',
+    transform: `translate(-50%, ${FIGURE_BASELINE * 100}%)`,
+  }
 
   return (
     <div className="flex flex-col items-center gap-3">
@@ -188,19 +241,19 @@ export default function FigureSpin({ views = [], name = '' }) {
         />
 
         <img
-          src={current}
+          src={currentSrc}
           alt=""
           draggable={false}
-          className="pointer-events-none absolute inset-0 h-full w-full object-contain object-bottom"
-          style={{ opacity: 1 - blend }}
+          className="pointer-events-none absolute bottom-0 left-1/2 max-w-none object-contain"
+          style={{ ...frameStyle, opacity: 1 - blend }}
         />
-        {blend > 0 && (
+        {showNext && (
           <img
             src={nextSrc}
             alt=""
             draggable={false}
-            className="pointer-events-none absolute inset-0 h-full w-full object-contain object-bottom"
-            style={{ opacity: blend }}
+            className="pointer-events-none absolute bottom-0 left-1/2 max-w-none object-contain"
+            style={{ ...frameStyle, opacity: blend }}
           />
         )}
       </div>

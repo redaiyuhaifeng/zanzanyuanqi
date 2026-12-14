@@ -27,16 +27,18 @@ export function badgeArtCandidates(folder, name) {
   return IMAGE_EXTS.map((ext) => artUrl('徽章', folder, `${name}.${ext}`))
 }
 
-// 手办三视图：美术/手办/<系列>/<手办名>/<视角>.webp
-// 三个角度在同一张画布尺寸、同一脚底基线上，旋转时身体不会左右跳
-export const FIGURE_VIEWS = ['正面', '侧面', '背面']
+// 手办转台：美术/手办/<系列>/<手办名>/spin-00.webp … spin-23.webp
+// 24 帧、每帧 15°，从正面开始；同一画布、同一脚底基线，转起来身体不会左右跳
+export const FIGURE_FRAME_COUNT = 24
+// 画面底边到脚底的透明留白（占整幅高度的比例），前端靠它把脚对到展台面上
+export const FIGURE_BASELINE = 0.086
 
-export function figureViewUrl(series, name, view) {
-  return artUrl('手办', series, name, `${view}.webp`)
+export function figureFrameUrl(series, name, index) {
+  return artUrl('手办', series, name, `spin-${String(index).padStart(2, '0')}.webp`)
 }
 
-export function figureViews(series, name) {
-  return FIGURE_VIEWS.map((view) => figureViewUrl(series, name, view))
+export function figureFrames(series, name, count = FIGURE_FRAME_COUNT) {
+  return Array.from({ length: count }, (_, index) => figureFrameUrl(series, name, index))
 }
 
 export const backgroundUrl = (name) => artUrl('背景', name)

@@ -1,14 +1,14 @@
 import { useMemo, useRef } from 'react'
-import { figureViews, iconUrl } from '../lib/assets'
+import { FIGURE_BASELINE, figureFrames, iconUrl } from '../lib/assets'
 
 const BOX_ART = iconUrl('盲盒.png')
 
 // 手办展示台：未获得是立在台面上的未拆盲盒，已获得是掀开盒盖、手办站在盒口
-// 有美术的手办显示正面图，点开可以 360° 转动查看；还没有图的仍是虚线人形占位
+// 有美术的手办显示转台的第一帧，点开可以拖动转一圈；还没有图的仍是虚线人形占位
 export default function FigureStage({ figure, series, owned, onOpen }) {
   const stageRef = useRef(null)
   const views = useMemo(
-    () => (figure.hasArt ? figureViews(series, figure.name) : []),
+    () => (figure.hasArt ? figureFrames(series, figure.name) : []),
     [figure.hasArt, figure.name, series],
   )
   const hasArt = owned && views.length > 0
@@ -77,7 +77,9 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
                     src={views[0]}
                     alt={figure.name}
                     draggable={false}
-                    className="block h-[172px] w-auto select-none drop-shadow-[0_10px_14px_rgba(120,90,60,0.28)]"
+                    className="block h-[172px] w-auto max-w-none select-none drop-shadow-[0_10px_14px_rgba(120,90,60,0.28)]"
+                    // 帧图下方有一段透明边，往下推一点，脚才踩在盒口上
+                    style={{ transform: `translateY(${FIGURE_BASELINE * 100}%)` }}
                   />
                 </button>
               ) : (
