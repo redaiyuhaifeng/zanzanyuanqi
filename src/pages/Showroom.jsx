@@ -3,6 +3,7 @@ import ArtLightbox from '../components/ArtLightbox'
 import BadgeSlot from '../components/BadgeSlot'
 import FigureStage from '../components/FigureStage'
 import ShowroomCard from '../components/ShowroomCard'
+import ShopModal from '../components/ShopModal'
 import Toast from '../components/Toast'
 import { CARDS, SERIES, cardsOfSeries } from '../data/cards'
 import {
@@ -19,7 +20,7 @@ import { backgroundUrl } from '../lib/assets'
 function EmptyRoom() {
   return (
     <p className="py-12 text-center text-sm text-ink-soft">
-      这里还空着，获得后会出现在这里。
+      元气激励获得后会出现在收藏室，去完成规划积攒元气吧。
     </p>
   )
 }
@@ -28,6 +29,7 @@ export default function Showroom() {
   const [records, setRecords] = useState([])
   const [tab, setTab] = useState('card')
   const [view, setView] = useState(null)
+  const [shopOpen, setShopOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [flash, setFlash] = useState('')
 
@@ -118,8 +120,31 @@ export default function Showroom() {
 
       <div className="animate-rise space-y-5">
         <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2.5">
             <h1 className="text-[28px] font-semibold tracking-tight">收藏</h1>
+            <button
+              type="button"
+              onClick={() => setShopOpen(true)}
+              aria-label="打开店铺"
+              className="group flex items-center gap-1.5 rounded-full border border-white/70 bg-white/55 px-3 py-1.5 text-[13px] font-medium text-ink shadow-[0_12px_22px_-18px_rgba(90,66,45,0.9)] backdrop-blur-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/80 hover:shadow-[0_16px_24px_-16px_rgba(90,66,45,0.85)] active:translate-y-0"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-[15px] w-[15px] text-sun transition-transform duration-200 group-hover:scale-105"
+                aria-hidden
+              >
+                <path d="M4 10V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9" />
+                <path d="M3.5 10 5 5.5h14L20.5 10" />
+                <path d="M3.5 10a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0" />
+                <path d="M10 20v-5h4v5" />
+              </svg>
+              店铺
+            </button>
           </div>
 
           <div className="w-full max-w-[280px] rounded-[18px] border border-white/70 bg-white/55 px-4 py-3 shadow-[0_18px_30px_-28px_rgba(90,66,45,0.9)]">
@@ -277,6 +302,8 @@ export default function Showroom() {
         views={view?.views}
         onClose={() => setView(null)}
       />
+
+      <ShopModal open={shopOpen} onClose={() => setShopOpen(false)} />
     </>
   )
 }
