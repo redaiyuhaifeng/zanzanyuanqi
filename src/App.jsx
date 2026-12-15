@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import NavBar from './components/NavBar'
 import { useAuth } from './context/AuthContext'
+import { warmUpApp } from './lib/preload'
 import Login from './pages/Login'
 import Today from './pages/Today'
 import Todo from './pages/Todo'
@@ -26,6 +27,20 @@ function Splash() {
 function ProtectedLayout() {
   const { session, loading } = useAuth()
   const { pathname } = useLocation()
+  const warmedUserRef = useRef(null)
+
+  // 登录后提前预加载背景、收藏资源与各模块数据，切页时直接命中缓存
+  useEffect(() => {
+    if (loading) return
+    if (!session?.user) {
+      warmedUserRef.current = null
+      return
+    }
+    if (warmedUserRef.current === session.user.id) return
+    warmedUserRef.current = session.user.id
+    warmUpApp()
+  }, [loading, session])
+
   if (loading) return <Splash />
   if (!session) return <Navigate to="/login" replace />
 

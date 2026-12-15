@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FIGURE_BASELINE } from '../lib/assets'
+import { FIGURE_BASELINE, getLoadedImage, loadImage } from '../lib/assets'
 
 // 拖动 1px 转多少度
 const DRAG_SPEED = 1.1
@@ -8,8 +8,18 @@ const MAX_DPR = 2
 // 后台补帧时同时开几个请求
 const LOAD_CONCURRENCY = 4
 
+const keyframeIndices = (count) => {
+  const keyStep = Math.max(1, Math.round(count / 8))
+  const keys = []
+  for (let i = 0; i < count; i += keyStep) keys.push(i)
+  return keys
+}
+
 export default function FigureSpin({ views = [], name = '' }) {
-  const [ready, setReady] = useState(false)
+  const [ready, setReady] = useState(() => {
+    if (!views.length) return false
+    return keyframeIndices(views.length).every((index) => Boolean(getLoadedImage(views[index])))
+  })
   const canvasRef = useRef(null)
   const boxRef = useRef(null)
   const angleRef = useRef(0)
@@ -99,32 +109,37 @@ export default function FigureSpin({ views = [], name = '' }) {
     const list = viewsRef.current
     if (!list.length) return undefined
 
-    const loadOne = (index) =>
-      new Promise((resolve) => {
-        const img = new Image()
-        img.decoding = 'async'
-        const settle = () => {
-          if (!alive) {
-            resolve()
-            return
-          }
-          imagesRef.current.set(index, img)
-          loadedRef.current.add(index)
-          paint()
-          resolve()
-        }
-        img.onload = settle
-        img.onerror = settle
-        img.src = list[index]
+    const loadOne = (index) => {
+      const cached = getLoadedImage(list[index])
+      if (cached) {
+        imagesRef.current.set(index, cached)
+        loadedRef.current.add(index)
+        return Promise.resolve()
+      }
+      return loadImage(list[index]).then((img) => {
+        if (!alive || !img) return
+        imagesRef.current.set(index, img)
+        loadedRef.current.add(index)
+        paint()
       })
+    }
 
-    const keyStep = Math.max(1, Math.round(list.length / 8))
-    const keys = []
-    for (let i = 0; i < list.length; i += keyStep) keys.push(i)
+    const keys = keyframeIndices(list.length)
     const rest = list.map((_, i) => i).filter((i) => !keys.includes(i))
+
+    // 命中缓存的帧同步放进画布，打开弹窗第一帧就能显示
+    keys.forEach((index) => {
+      const cached = getLoadedImage(list[index])
+      if (cached) {
+        imagesRef.current.set(index, cached)
+        loadedRef.current.add(index)
+      }
+    })
+    if (loadedRef.current.size > 0) paint()
 
     Promise.all(keys.map(loadOne)).then(async () => {
       if (!alive) return
+      paint()
       setReady(true)
       const queue = [...rest]
       const worker = async () => {

@@ -3,7 +3,8 @@ import { useAuth } from '../context/AuthContext'
 import BoxIcon from './BoxIcon'
 import Toast from './Toast'
 import { SHOP_GOODS } from '../data/collection'
-import { buyShopItem } from '../lib/api'
+import { buyShopItem, listShopItems } from '../lib/api'
+import { CACHE_KEYS, refreshCache } from '../lib/cache'
 
 // 店铺：三个货架格，用元气购买后放进「我的 · 待拆」
 const MAX_BUY_COUNT = 99
@@ -82,6 +83,8 @@ export default function ShopModal({ open, onClose }) {
     try {
       await buyShopItem(user.id, goods.kind, qty)
       await refreshProfile()
+      // 同步更新待拆缓存，去「我的」时直接看到新买的物品
+      refreshCache(CACHE_KEYS.shopItems, listShopItems).catch(() => {})
       setFlash(
         qty > 1
           ? `已购买 ${qty} 个${goods.label}，已放入我的 · 待拆`

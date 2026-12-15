@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import ExploreGridPanel from '../components/ExploreGridPanel'
 import ExploreLotteryPanel from '../components/ExploreLotteryPanel'
 import Toast from '../components/Toast'
 import { backgroundUrl } from '../lib/assets'
 import { exploreErrorMessage, loadExploreState } from '../lib/explore'
+import { exploreCacheKey, peekCache, refreshCache } from '../lib/cache'
+import { toKey } from '../lib/checkin'
 import { GRID_DAILY_LIMIT } from '../data/explore'
 
 const POSTCARD_TONES = {
@@ -173,14 +175,28 @@ function Postcard({
   )
 }
 
+function pickSelected(state) {
+  if (!state) return null
+  if (Array.isArray(state.grids) && state.grids.some((grid) => grid.status === 'active')) {
+    return 'grid'
+  }
+  if (state.lottery && state.lottery.status === 'active') return 'lottery'
+  return null
+}
+
 export default function Explore() {
   const { user } = useAuth()
-  const [grids, setGrids] = useState([])
-  const [lottery, setLottery] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const todayKey = toKey(new Date())
+  const cacheKey = exploreCacheKey(todayKey)
+  const cachedState = peekCache(cacheKey)
+  const [grids, setGrids] = useState(() => cachedState?.grids ?? [])
+  const [lottery, setLottery] = useState(() => cachedState?.lottery ?? null)
+  const [loading, setLoading] = useState(() => cachedState === undefined)
   const [error, setError] = useState('')
   const [flash, setFlash] = useState('')
-  const [selected, setSelected] = useState(null)
+  const [selected, setSelected] = useState(() => pickSelected(cachedState))
+  const hadStateRef = useRef(cachedState !== undefined)
+  const touchedRef = useRef(false)
 
   const notify = useCallback((text) => setFlash(text), [])
 
@@ -191,25 +207,21 @@ export default function Explore() {
   }, [flash])
 
   const reload = useCallback(async () => {
-    const state = await loadExploreState()
+    const state = await refreshCache(cacheKey, loadExploreState)
     setGrids(state.grids)
     setLottery(state.lottery)
     return state
-  }, [])
+  }, [cacheKey])
 
   useEffect(() => {
     let cancelled = false
     reload()
       .then((state) => {
         if (cancelled) return
-        if (state.grids.some((grid) => grid.status === 'active')) {
-          setSelected('grid')
-        } else if (state.lottery && state.lottery.status === 'active') {
-          setSelected('lottery')
-        }
+        if (!touchedRef.current) setSelected(pickSelected(state))
       })
       .catch((err) => {
-        if (!cancelled) setError(exploreErrorMessage(err))
+        if (!cancelled && !hadStateRef.current) setError(exploreErrorMessage(err))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -323,7 +335,10 @@ export default function Explore() {
                   toneKey="grid"
                   active={selected === 'grid'}
                   selected={Boolean(activeGrid || doneGrids > 0 || createdGrids > 0)}
-                  onClick={() => setSelected('grid')}
+                  onClick={() => {
+                    touchedRef.current = true
+                    setSelected('grid')
+                  }}
                 />
                 <Postcard
                   order={2}
@@ -333,7 +348,10 @@ export default function Explore() {
                   toneKey="lottery"
                   active={selected === 'lottery'}
                   selected={Boolean(lottery)}
-                  onClick={() => setSelected('lottery')}
+                  onClick={() => {
+                    touchedRef.current = true
+                    setSelected('lottery')
+                  }}
                 />
               </div>
 

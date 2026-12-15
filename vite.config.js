@@ -21,28 +21,35 @@ function spaFallback() {
   }
 }
 
-// 封面背景是整页第一眼看到的东西：在 HTML 解析阶段就用 preload 抢跑，
-// 不必等 JS 执行、React 挂载后才开始下载
-function preloadCoverArt() {
+// 封面与各页面背景都在 HTML 解析阶段就 preload 抢跑，
+// 不必等 JS 执行、React 挂载后才开始下载；切页时直接命中缓存不再闪
+function preloadPageArt() {
   let base = '/'
+  const backgrounds = [
+    { file: '今日.jpg', priority: 'high' },
+    { file: '打卡.jpg', priority: 'low' },
+    { file: '待办.jpg', priority: 'low' },
+    { file: '收藏.jpg', priority: 'low' },
+    { file: '我的.jpg', priority: 'low' },
+  ]
   return {
-    name: 'preload-cover-art',
+    name: 'preload-page-art',
     configResolved(config) {
       base = config.base.endsWith('/') ? config.base : `${config.base}/`
     },
     transformIndexHtml() {
-      return [
-        {
-          tag: 'link',
-          attrs: {
-            rel: 'preload',
-            as: 'image',
-            href: `${base}美术/背景/今日.jpg`,
-            fetchpriority: 'high',
-          },
-          injectTo: 'head-prepend',
+      const href = (segments) =>
+        base + '美术/' + segments.map((segment) => encodeURIComponent(segment)).join('/')
+      return backgrounds.map(({ file, priority }) => ({
+        tag: 'link',
+        attrs: {
+          rel: 'preload',
+          as: 'image',
+          href: href(['背景', file]),
+          fetchpriority: priority,
         },
-      ]
+        injectTo: 'head-prepend',
+      }))
     },
   }
 }
@@ -52,7 +59,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
-    preloadCoverArt(),
+    preloadPageArt(),
     ...(mode === 'pages' ? [spaFallback()] : []),
   ],
 }))

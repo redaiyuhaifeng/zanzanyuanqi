@@ -47,21 +47,49 @@ export const backgroundCandidates = (name, exts = IMAGE_EXTS) =>
   exts.map((ext) => artUrl('背景', `${name}.${ext}`))
 export const iconUrl = (name) => artUrl('图标', name)
 
-// 预加载图片：命中缓存后弹窗里直接显示，不用等图片慢慢刷出来
-export function preloadImage(url) {
+// 已解码的图片对象：手办转台等需要反复画到 canvas 的地方直接复用，不重新解码
+const loadedImages = new Map()
+const loadingImages = new Map()
+
+// 加载并解码一张图片；同一地址只请求、解码一次，失败时允许下次重试
+export function loadImage(url) {
   if (!url || typeof window === 'undefined' || typeof Image === 'undefined') {
-    return Promise.resolve()
+    return Promise.resolve(null)
   }
-  return new Promise((resolve) => {
+  if (loadedImages.has(url)) return Promise.resolve(loadedImages.get(url))
+  if (loadingImages.has(url)) return loadingImages.get(url)
+
+  const promise = new Promise((resolve) => {
     const img = new Image()
+    img.decoding = 'async'
+    const finish = () => {
+      loadedImages.set(url, img)
+      loadingImages.delete(url)
+      resolve(img)
+    }
     img.onload = () => {
       if (typeof img.decode === 'function') {
-        img.decode().then(resolve).catch(resolve)
+        img.decode().then(finish).catch(finish)
       } else {
-        resolve()
+        finish()
       }
     }
-    img.onerror = resolve
+    img.onerror = () => {
+      loadingImages.delete(url)
+      resolve(null)
+    }
     img.src = url
   })
+  loadingImages.set(url, promise)
+  return promise
+}
+
+// 已经加载完成的图片（同步判断，用来让首帧直接显示）
+export function getLoadedImage(url) {
+  return loadedImages.get(url) || null
+}
+
+// 预加载图片：命中缓存后弹窗里直接显示，不用等图片慢慢刷出来
+export function preloadImage(url) {
+  return loadImage(url).then(() => undefined)
 }

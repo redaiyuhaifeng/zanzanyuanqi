@@ -15,7 +15,9 @@ import {
   SHOWROOMS,
 } from '../data/collection'
 import { listCollectionRecords } from '../lib/api'
-import { backgroundUrl } from '../lib/assets'
+import { backgroundUrl, figureFrames, preloadImage } from '../lib/assets'
+import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
+import { figureKeyframeUrls, preloadImages, whenIdle } from '../lib/preload'
 
 function EmptyRoom() {
   return (
@@ -26,23 +28,26 @@ function EmptyRoom() {
 }
 
 export default function Showroom() {
-  const [records, setRecords] = useState([])
+  const [records, setRecords] = useState(() => peekCache(CACHE_KEYS.collectionRecords) ?? [])
   const [tab, setTab] = useState('card')
   const [view, setView] = useState(null)
   const [shopOpen, setShopOpen] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !hasCache(CACHE_KEYS.collectionRecords))
+  const hydratedRef = useRef(hasCache(CACHE_KEYS.collectionRecords))
   const [flash, setFlash] = useState('')
   const [progressVisible, setProgressVisible] = useState(false)
   const progressTimerRef = useRef(null)
 
   const load = useCallback(async () => {
-    const next = await listCollectionRecords()
+    const next = await refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords)
     setRecords(next)
   }, [])
 
   useEffect(() => {
     load()
-      .catch((err) => setFlash(err.message))
+      .catch((err) => {
+        if (!hydratedRef.current) setFlash(err.message)
+      })
       .finally(() => setLoading(false))
   }, [load])
 
@@ -96,6 +101,32 @@ export default function Showroom() {
     () => FIGURE_SERIES.items.filter((figure) => ownedFigures.has(figure.id)),
     [ownedFigures],
   )
+
+  // 已获得的手办：关键帧立刻预加载，放大秒开；其余帧空闲时后台补齐，拖动转台不卡顿
+  useEffect(() => {
+    if (figureList.length === 0) return undefined
+    const artFigures = figureList.filter((figure) => figure.hasArt)
+    artFigures.forEach((figure) => {
+      figureKeyframeUrls(FIGURE_SERIES.folder, figure.name).forEach((url) => preloadImage(url))
+    })
+
+    let cancelled = false
+    const connection = typeof navigator !== 'undefined' ? navigator.connection : null
+    const lite =
+      Boolean(connection?.saveData) || /(^|-)2g$/.test(connection?.effectiveType || '')
+    const run = () => {
+      if (cancelled || lite) return
+      const urls = artFigures.flatMap((figure) =>
+        figureFrames(FIGURE_SERIES.folder, figure.name),
+      )
+      preloadImages(urls, { concurrency: 4 })
+    }
+    const cancelIdle = whenIdle(run, { timeout: 1800 })
+    return () => {
+      cancelled = true
+      cancelIdle?.()
+    }
+  }, [figureList])
 
   // 收藏积分：记录分数累加，每满 100 分升一级，Lv.1 起步
   const totalPoints = useMemo(

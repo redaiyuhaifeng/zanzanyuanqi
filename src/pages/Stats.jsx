@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import GuideModal from '../components/GuideModal'
 import UnopenedPanel from '../components/UnopenedPanel'
@@ -14,12 +14,23 @@ import {
 } from '../lib/api'
 import { totalEnergyEarned } from '../lib/stats'
 import { backgroundUrl } from '../lib/assets'
+import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
 import { CARDS } from '../data/cards'
 import { BADGES, FIGURE_SERIES, LEVEL_TITLE, collectionLevel } from '../data/collection'
 
 const CARD_IDS = new Set(CARDS.map((card) => card.id))
 const BADGE_IDS = new Set(BADGES.map((badge) => badge.id))
 const FIGURE_IDS = new Set(FIGURE_SERIES.items.map((figure) => figure.id))
+
+const STATS_CACHE_KEYS = [
+  CACHE_KEYS.dayCheckins,
+  CACHE_KEYS.energyLedger,
+  CACHE_KEYS.routines,
+  CACHE_KEYS.routineLogs,
+  CACHE_KEYS.projects,
+  CACHE_KEYS.collectionRecords,
+  CACHE_KEYS.shopItems,
+]
 
 function JourneyIcon({ type }) {
   const common = {
@@ -263,14 +274,17 @@ function JourneyBoard({
 
 export default function Stats() {
   const { profile, user, refreshProfile } = useAuth()
-  const [dayCheckins, setDayCheckins] = useState([])
-  const [ledger, setLedger] = useState([])
-  const [routines, setRoutines] = useState([])
-  const [routineLogs, setRoutineLogs] = useState([])
-  const [projects, setProjects] = useState([])
-  const [records, setRecords] = useState([])
-  const [shopItems, setShopItems] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [dayCheckins, setDayCheckins] = useState(() => peekCache(CACHE_KEYS.dayCheckins) ?? [])
+  const [ledger, setLedger] = useState(() => peekCache(CACHE_KEYS.energyLedger) ?? [])
+  const [routines, setRoutines] = useState(() => peekCache(CACHE_KEYS.routines) ?? [])
+  const [routineLogs, setRoutineLogs] = useState(() => peekCache(CACHE_KEYS.routineLogs) ?? [])
+  const [projects, setProjects] = useState(() => peekCache(CACHE_KEYS.projects) ?? [])
+  const [records, setRecords] = useState(() => peekCache(CACHE_KEYS.collectionRecords) ?? [])
+  const [shopItems, setShopItems] = useState(() => peekCache(CACHE_KEYS.shopItems) ?? [])
+  const [loading, setLoading] = useState(() =>
+    STATS_CACHE_KEYS.some((key) => !hasCache(key)),
+  )
+  const hydratedRef = useRef(!STATS_CACHE_KEYS.some((key) => !hasCache(key)))
   const [error, setError] = useState('')
   const [guideOpen, setGuideOpen] = useState(false)
 
@@ -327,13 +341,13 @@ export default function Stats() {
       nextRecords,
       nextShopItems,
     ] = await Promise.all([
-      listDayCheckins(),
-      listEnergyLedger(),
-      listRoutines(),
-      listRoutineLogs(),
-      listProjects(),
-      listCollectionRecords(),
-      listShopItems(),
+      refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins),
+      refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger),
+      refreshCache(CACHE_KEYS.routines, listRoutines),
+      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
+      refreshCache(CACHE_KEYS.projects, listProjects),
+      refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords),
+      refreshCache(CACHE_KEYS.shopItems, listShopItems),
     ])
     setDayCheckins(nextDayCheckins)
     setLedger(nextLedger)
@@ -351,7 +365,9 @@ export default function Stats() {
 
   useEffect(() => {
     load()
-      .catch((err) => setError(err.message))
+      .catch((err) => {
+        if (!hydratedRef.current) setError(err.message)
+      })
       .finally(() => setLoading(false))
   }, [load])
 

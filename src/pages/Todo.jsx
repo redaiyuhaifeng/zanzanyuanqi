@@ -18,6 +18,23 @@ import { CHECKIN_ENERGY } from '../lib/constants'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
 import { backgroundUrl } from '../lib/assets'
 import { BOARD_EXTRAS_KEY, BOARD_TASKS_KEY, dueDays, readStored } from '../lib/board'
+import {
+  CACHE_KEYS,
+  hasCache,
+  peekCache,
+  refreshCache,
+  setCache,
+} from '../lib/cache'
+
+const toCheckinMap = (rows = []) =>
+  Object.fromEntries(
+    rows.map((row) => [row.day, { type: row.type, label: row.label, note: row.note }]),
+  )
+
+const earnedFromLedger = (ledger = []) =>
+  ledger
+    .filter((row) => (row.delta ?? 0) > 0)
+    .reduce((sum, row) => sum + row.delta, 0)
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -34,19 +51,38 @@ const dayLabel = (key) =>
 
 export default function Todo() {
   const { user, refreshProfile } = useAuth()
-  const [tasks, setTasks] = useState([])
-  const [routines, setRoutines] = useState([])
-  const [logs, setLogs] = useState([])
-  const [projects, setProjects] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [tasks, setTasks] = useState(() => peekCache(CACHE_KEYS.tasks) ?? [])
+  const [routines, setRoutines] = useState(() => peekCache(CACHE_KEYS.routines) ?? [])
+  const [logs, setLogs] = useState(() => peekCache(CACHE_KEYS.routineLogs) ?? [])
+  const [projects, setProjects] = useState(() => peekCache(CACHE_KEYS.projects) ?? [])
+  const [loading, setLoading] = useState(
+    () =>
+      !hasCache(CACHE_KEYS.tasks) ||
+      !hasCache(CACHE_KEYS.routines) ||
+      !hasCache(CACHE_KEYS.routineLogs) ||
+      !hasCache(CACHE_KEYS.projects),
+  )
   const [error, setError] = useState('')
   const [flash, setFlash] = useState('')
 
   // 打卡数据来自数据库，跟着账号走
-  const [checkins, setCheckins] = useState({})
-  const [checkinsLoading, setCheckinsLoading] = useState(true)
+  const [checkins, setCheckins] = useState(() =>
+    toCheckinMap(peekCache(CACHE_KEYS.dayCheckins) ?? []),
+  )
+  const [checkinsLoading, setCheckinsLoading] = useState(
+    () => !hasCache(CACHE_KEYS.dayCheckins),
+  )
   // 累计获得的元气（从第一天到现在，不是本月），来自元气流水里所有正向记录
-  const [totalEarned, setTotalEarned] = useState(0)
+  const [totalEarned, setTotalEarned] = useState(() =>
+    earnedFromLedger(peekCache(CACHE_KEYS.energyLedger) ?? []),
+  )
+  const hydratedRef = useRef(
+    hasCache(CACHE_KEYS.tasks) &&
+      hasCache(CACHE_KEYS.routines) &&
+      hasCache(CACHE_KEYS.routineLogs) &&
+      hasCache(CACHE_KEYS.projects),
+  )
+  const checkinsHydratedRef = useRef(hasCache(CACHE_KEYS.dayCheckins))
   const [modalOpen, setModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const todayKey = toKey(new Date())
@@ -68,50 +104,50 @@ export default function Todo() {
   )
 
   const refresh = useCallback(async () => {
+    // 打卡单独兜底：表还没建时不该把整页拖垮，给一句能照做的提示
+    const checkinsJob = refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins)
+      .then((rows) => {
+        setCheckins(toCheckinMap(rows))
+      })
+      .catch((err) => {
+        if (checkinsHydratedRef.current) return
+        if (err?.code === '42P01' || /relation .* does not exist/i.test(err?.message || '')) {
+          setError('打卡还差一张表：请在 Supabase → SQL Editor 里重新运行 supabase/schema.sql（可重复执行）')
+        } else {
+          setError(`打卡数据读取失败：${err.message}`)
+        }
+      })
+      .finally(() => {
+        setCheckinsLoading(false)
+      })
+
+    const ledgerJob = refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger)
+      .then((ledger) => {
+        setTotalEarned(earnedFromLedger(ledger))
+      })
+      .catch(() => {
+        // 累计数字拿不到不影响打卡主流程，保持上一次的值即可
+      })
+
     const [nextTasks, nextRoutines, nextLogs, nextProjects] = await Promise.all([
-      listTasks(),
-      listRoutines(),
-      listRoutineLogs(),
-      listProjects(),
+      refreshCache(CACHE_KEYS.tasks, listTasks),
+      refreshCache(CACHE_KEYS.routines, listRoutines),
+      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
+      refreshCache(CACHE_KEYS.projects, listProjects),
     ])
     setTasks(nextTasks)
     setRoutines(nextRoutines)
     setLogs(nextLogs)
     setProjects(nextProjects)
 
-    // 打卡单独兜底：表还没建时不该把整页拖垮，给一句能照做的提示
-    try {
-      const rows = await listDayCheckins()
-      setCheckins(
-        Object.fromEntries(
-          rows.map((row) => [row.day, { type: row.type, label: row.label, note: row.note }]),
-        ),
-      )
-    } catch (err) {
-      if (err?.code === '42P01' || /relation .* does not exist/i.test(err?.message || '')) {
-        setError('打卡还差一张表：请在 Supabase → SQL Editor 里重新运行 supabase/schema.sql（可重复执行）')
-      } else {
-        setError(`打卡数据读取失败：${err.message}`)
-      }
-    } finally {
-      setCheckinsLoading(false)
-    }
-
-    try {
-      const ledger = await listEnergyLedger()
-      setTotalEarned(
-        ledger
-          .filter((row) => (row.delta ?? 0) > 0)
-          .reduce((sum, row) => sum + row.delta, 0),
-      )
-    } catch {
-      // 累计数字拿不到不影响打卡主流程，保持上一次的值即可
-    }
+    await Promise.all([checkinsJob, ledgerJob])
   }, [])
 
   useEffect(() => {
     refresh()
-      .catch((err) => setError(err.message))
+      .catch((err) => {
+        if (!hydratedRef.current) setError(err.message)
+      })
       .finally(() => setLoading(false))
   }, [refresh])
 
@@ -169,6 +205,31 @@ export default function Todo() {
       })
 
       setCheckins((prev) => ({ ...prev, [todayKey]: { type, label, note } }))
+
+      // 同步更新缓存，切到其它页面时立刻看到最新打卡与元气流水
+      const cachedRows = peekCache(CACHE_KEYS.dayCheckins)
+      if (Array.isArray(cachedRows)) {
+        const nextRow = { day: todayKey, type, label: label || null, note: note || null }
+        const nextRows = cachedRows.some((row) => row.day === todayKey)
+          ? cachedRows.map((row) => (row.day === todayKey ? { ...row, ...nextRow } : row))
+          : [...cachedRows, nextRow].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+        setCache(CACHE_KEYS.dayCheckins, nextRows)
+      }
+      if (created) {
+        const cachedLedger = peekCache(CACHE_KEYS.energyLedger)
+        if (Array.isArray(cachedLedger)) {
+          setCache(CACHE_KEYS.energyLedger, [
+            {
+              delta: energyGained,
+              reason: 'checkin',
+              note: '每日打卡',
+              created_at: new Date().toISOString(),
+            },
+            ...cachedLedger,
+          ])
+        }
+      }
+
       setSelectedKey(todayKey)
       setModalOpen(false)
       await refreshProfile()

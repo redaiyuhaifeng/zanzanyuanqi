@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { ensureProfile, getProfile } from '../lib/api'
+import { clearCache } from '../lib/cache'
 
 const AuthContext = createContext(null)
 
@@ -8,6 +9,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(isSupabaseConfigured)
+  const userIdRef = useRef(null)
 
   useEffect(() => {
     if (!supabase) return
@@ -15,11 +17,16 @@ export function AuthProvider({ children }) {
     let mounted = true
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return
+      userIdRef.current = data.session?.user?.id ?? null
       setSession(data.session)
       setLoading(false)
     })
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
+      const nextId = next?.user?.id ?? null
+      // 退出或切换账号时清空页面数据缓存，避免串号
+      if (userIdRef.current && userIdRef.current !== nextId) clearCache()
+      userIdRef.current = nextId
       setSession(next)
       setLoading(false)
     })

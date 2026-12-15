@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import RoutineModal from '../components/RoutineModal'
 import RoutineRow from '../components/RoutineRow'
@@ -34,6 +34,7 @@ import { PROJECT_LIMIT, ROUTINE_LIMIT } from '../lib/constants'
 import { backgroundUrl } from '../lib/assets'
 import { toKey } from '../lib/checkin'
 import { hasChildlessTask } from '../lib/wbs'
+import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -56,12 +57,24 @@ function startOfToday() {
 export default function Goals() {
   const { user, profile, refreshProfile } = useAuth()
 
-  const [routines, setRoutines] = useState([])
-  const [logs, setLogs] = useState([])
-  const [projects, setProjects] = useState([])
-  const [steps, setSteps] = useState([])
+  const [routines, setRoutines] = useState(() => peekCache(CACHE_KEYS.routines) ?? [])
+  const [logs, setLogs] = useState(() => peekCache(CACHE_KEYS.routineLogs) ?? [])
+  const [projects, setProjects] = useState(() => peekCache(CACHE_KEYS.projects) ?? [])
+  const [steps, setSteps] = useState(() => peekCache(CACHE_KEYS.projectSteps) ?? [])
 
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(
+    () =>
+      !hasCache(CACHE_KEYS.routines) ||
+      !hasCache(CACHE_KEYS.routineLogs) ||
+      !hasCache(CACHE_KEYS.projects) ||
+      !hasCache(CACHE_KEYS.projectSteps),
+  )
+  const hydratedRef = useRef(
+    hasCache(CACHE_KEYS.routines) &&
+      hasCache(CACHE_KEYS.routineLogs) &&
+      hasCache(CACHE_KEYS.projects) &&
+      hasCache(CACHE_KEYS.projectSteps),
+  )
   const [error, setError] = useState('')
   const [flash, setFlash] = useState('')
   const [busyId, setBusyId] = useState(null)
@@ -78,10 +91,10 @@ export default function Goals() {
 
   const refresh = useCallback(async () => {
     const [nextRoutines, nextLogs, nextProjects, nextSteps] = await Promise.all([
-      listRoutines(),
-      listRoutineLogs(),
-      listProjects(),
-      listProjectSteps(),
+      refreshCache(CACHE_KEYS.routines, listRoutines),
+      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
+      refreshCache(CACHE_KEYS.projects, listProjects),
+      refreshCache(CACHE_KEYS.projectSteps, listProjectSteps),
     ])
 
     setRoutines(nextRoutines)
@@ -92,7 +105,9 @@ export default function Goals() {
 
   useEffect(() => {
     refresh()
-      .catch((err) => setError(err.message))
+      .catch((err) => {
+        if (!hydratedRef.current) setError(err.message)
+      })
       .finally(() => setLoading(false))
   }, [refresh])
 
