@@ -7,6 +7,7 @@ import Today from './pages/Today'
 import Todo from './pages/Todo'
 import Goals from './pages/Goals'
 import Showroom from './pages/Showroom'
+import Explore from './pages/Explore'
 import Stats from './pages/Stats'
 
 function Splash() {
@@ -98,6 +99,7 @@ export default function App() {
           <Route path="/todo" element={<Todo />} />
           <Route path="/goals" element={<Goals />} />
           <Route path="/collection" element={<Showroom />} />
+          <Route path="/explore" element={<Explore />} />
           <Route path="/stats" element={<Stats />} />
         </Route>
 

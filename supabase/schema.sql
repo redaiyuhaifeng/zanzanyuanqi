@@ -446,3 +446,90 @@ create policy shop_items_delete_own on public.shop_items
   for delete using (auth.uid() = user_id);
 
 grant select, insert, update, delete on public.shop_items to authenticated;
+
+-- ---------------------------------------------------------------
+-- 11. 探索模块：九宫格（explore_grids）与任意彩票（explore_lotteries）
+--     九宫格：day 为本地日期 YYYY-MM-DD；一天最多创建 2 张（含放弃的）；
+--             同一时间只保留 1 张 active；前一天未完成的在加载时标记 expired。
+--     彩票：一人一天只能有一张（unique user_id + day），确认即占用当日机会；
+--           前一天未完成的同样在加载时标记 expired。
+-- ---------------------------------------------------------------
+create table if not exists public.explore_grids (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day text not null,
+  cells jsonb not null check (jsonb_typeof(cells) = 'array' and jsonb_array_length(cells) = 9),
+  display_cells jsonb not null check (jsonb_typeof(display_cells) = 'array' and jsonb_array_length(display_cells) = 9),
+  mode text not null default 'normal' check (mode in ('normal', 'scratch')),
+  revealed jsonb not null default '[]'::jsonb,
+  done jsonb not null default '[]'::jsonb,
+  reward integer not null default 15,
+  rewarded boolean not null default false,
+  status text not null default 'active' check (status in ('active', 'done', 'abandoned', 'expired')),
+  created_at timestamptz not null default now(),
+  completed_at timestamptz,
+  abandoned_at timestamptz
+);
+
+create index if not exists explore_grids_user_day_idx
+  on public.explore_grids (user_id, day, created_at);
+
+alter table public.explore_grids enable row level security;
+
+drop policy if exists explore_grids_select_own on public.explore_grids;
+create policy explore_grids_select_own on public.explore_grids
+  for select using (auth.uid() = user_id);
+
+drop policy if exists explore_grids_insert_own on public.explore_grids;
+create policy explore_grids_insert_own on public.explore_grids
+  for insert with check (auth.uid() = user_id);
+
+drop policy if exists explore_grids_update_own on public.explore_grids;
+create policy explore_grids_update_own on public.explore_grids
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists explore_grids_delete_own on public.explore_grids;
+create policy explore_grids_delete_own on public.explore_grids
+  for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.explore_grids to authenticated;
+
+create table if not exists public.explore_lotteries (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day text not null,
+  ticket_no smallint not null default 1 check (ticket_no between 1 and 3),
+  tasks jsonb not null check (jsonb_typeof(tasks) = 'array'),
+  lucky_numbers jsonb not null check (jsonb_typeof(lucky_numbers) = 'array' and jsonb_array_length(lucky_numbers) = 10),
+  scratched boolean not null default false,
+  rewarded boolean not null default false,
+  reward_multiplier integer not null default 1,
+  reward_energy integer not null default 0,
+  status text not null default 'active' check (status in ('active', 'done', 'expired')),
+  created_at timestamptz not null default now(),
+  completed_at timestamptz,
+  unique (user_id, day)
+);
+
+create index if not exists explore_lotteries_user_day_idx
+  on public.explore_lotteries (user_id, day);
+
+alter table public.explore_lotteries enable row level security;
+
+drop policy if exists explore_lotteries_select_own on public.explore_lotteries;
+create policy explore_lotteries_select_own on public.explore_lotteries
+  for select using (auth.uid() = user_id);
+
+drop policy if exists explore_lotteries_insert_own on public.explore_lotteries;
+create policy explore_lotteries_insert_own on public.explore_lotteries
+  for insert with check (auth.uid() = user_id);
+
+drop policy if exists explore_lotteries_update_own on public.explore_lotteries;
+create policy explore_lotteries_update_own on public.explore_lotteries
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists explore_lotteries_delete_own on public.explore_lotteries;
+create policy explore_lotteries_delete_own on public.explore_lotteries
+  for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.explore_lotteries to authenticated;

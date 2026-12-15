@@ -7,6 +7,7 @@ const items = [
   { to: '/todo', label: '打卡' },
   { to: '/goals', label: '待办' },
   { to: '/collection', label: '收藏' },
+  { to: '/explore', label: '探索' },
   { to: '/stats', label: '我的' },
 ]
 

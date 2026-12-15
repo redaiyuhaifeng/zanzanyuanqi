@@ -1,0 +1,384 @@
+import { useState } from 'react'
+import ScratchSurface from './ScratchSurface'
+import { useAuth } from '../context/AuthContext'
+import {
+  completeLotteryTask,
+  createLottery,
+  exploreErrorMessage,
+  settleLottery,
+} from '../lib/explore'
+import {
+  LOTTERY_BASE_REWARD,
+  LOTTERY_LUCKY_NUMBERS,
+  SCRATCH_REVEAL_RATIO,
+  countLuckyHits,
+  luckyMultiplier,
+} from '../data/explore'
+
+function LuckyNumbers({ numbers = [], highlight = false, compact = false }) {
+  return (
+    <div className={`grid grid-cols-5 ${compact ? 'gap-1' : 'gap-2 sm:gap-2.5'}`}>
+      {numbers.map((value, index) => {
+        const lucky = highlight && LOTTERY_LUCKY_NUMBERS.includes(Number(value))
+        const wrapperSize = compact ? 'h-8 w-8' : 'h-10 w-10 sm:h-12 sm:w-12'
+        const circleSize = compact
+          ? 'h-7 w-7 text-[11px]'
+          : 'h-8 w-8 text-xs sm:h-10 sm:w-10 sm:text-sm'
+        return (
+          <span key={index} className={`relative grid place-items-center ${wrapperSize}`}>
+            {lucky && (
+              <svg
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                aria-hidden
+                className="pointer-events-none absolute -inset-0.5 h-[calc(100%_+_4px)] w-[calc(100%_+_4px)] -rotate-6 text-berry"
+              >
+                <ellipse cx="24" cy="24" rx="21" ry="18.5" />
+                <path d="M10.5 18.5c4-7 12-10.5 20-9.5" opacity="0.55" />
+              </svg>
+            )}
+            <span
+              className={`grid place-items-center rounded-full font-semibold tabular-nums ${circleSize} ${
+                lucky
+                  ? 'bg-berry/10 text-berry'
+                  : 'bg-white/90 text-ink ring-1 ring-[#ead8c5]'
+              }`}
+            >
+              {value}
+            </span>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+export default function ExploreLotteryPanel({ lottery, reload, notify }) {
+  const { user, refreshProfile } = useAuth()
+  const [selectedTicket, setSelectedTicket] = useState(null)
+  const [confirming, setConfirming] = useState(false)
+  const [busyTask, setBusyTask] = useState(null)
+
+  const tasks = Array.isArray(lottery?.tasks) ? lottery.tasks : []
+  const doneCount = tasks.filter((task) => task.done).length
+  const allDone = tasks.length > 0 && doneCount === tasks.length
+  const settled = Boolean(lottery && (lottery.scratched || lottery.status === 'done'))
+  const hits = settled ? countLuckyHits(lottery.lucky_numbers || []) : 0
+  const multiplier = settled
+    ? lottery.reward_multiplier || luckyMultiplier(hits)
+    : 1
+  const rewardEnergy = settled
+    ? lottery.reward_energy ?? LOTTERY_BASE_REWARD * multiplier
+    : 0
+
+  async function handleConfirmTicket() {
+    if (!user || !selectedTicket || confirming) return
+    setConfirming(true)
+    try {
+      await createLottery(user.id, selectedTicket)
+      await reload()
+      setSelectedTicket(null)
+      notify('彩票已翻开，完成 5 个小任务吧')
+    } catch (err) {
+      notify(exploreErrorMessage(err))
+      await reload().catch(() => {})
+    } finally {
+      setConfirming(false)
+    }
+  }
+
+  async function handleTask(taskId) {
+    if (!lottery || busyTask !== null || lottery.status !== 'active') return
+    const target = tasks.find((task) => task.id === taskId)
+    if (!target || target.done) return
+    setBusyTask(taskId)
+    try {
+      await completeLotteryTask(lottery.id, taskId)
+      await reload()
+      if (doneCount + 1 === tasks.length) {
+        notify('任务全部完成，可以刮开奖励区了')
+      }
+    } catch (err) {
+      notify(exploreErrorMessage(err))
+    } finally {
+      setBusyTask(null)
+    }
+  }
+
+  async function handleRevealReward() {
+    if (!user || !lottery) return
+    try {
+      const result = await settleLottery(user.id, lottery.id)
+      await reload()
+      await refreshProfile()
+      notify(
+        result.hits > 0
+          ? `幸运 7 命中 ${result.hits} 个，元气 +${result.energyReward}`
+          : `奖励已结算，元气 +${result.energyReward}`,
+      )
+    } catch (err) {
+      notify(exploreErrorMessage(err))
+      throw err
+    }
+  }
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-[10px] tracking-[0.22em] text-ink-soft/65">POSTCARD · 02</p>
+          <h2 className="font-energy mt-0.5 text-[22px] font-semibold tracking-wide text-[#5b4030]">
+            任意彩票
+          </h2>
+        </div>
+        <span
+          className={`rounded-full px-3 py-1 text-[11px] font-medium ${
+            lottery
+              ? 'bg-[#e6f5ee] text-[#3f8f76]'
+              : 'bg-[#fbf3e6] text-ink-soft'
+          }`}
+        >
+          {lottery ? (settled ? '今日已完成' : '今日已使用') : '今日未使用'}
+        </span>
+      </div>
+
+      {!lottery ? (
+        <>
+          <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+            三张票面相同，凭直觉选一张。确认后今天的 1 次机会立即使用，不能更换或放弃。
+          </p>
+
+          <div className="mt-4 grid grid-cols-3 gap-2.5 sm:gap-4">
+            {[1, 2, 3].map((ticketNo) => {
+              const selected = selectedTicket === ticketNo
+              return (
+                <button
+                  key={ticketNo}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setSelectedTicket(ticketNo)}
+                  className={`group relative flex aspect-[5/6] flex-col items-center justify-between overflow-hidden rounded-[16px] border p-2.5 text-center transition-all duration-200 sm:p-3 ${
+                    selected
+                      ? '-translate-y-1 border-sun/70 bg-gradient-to-br from-[#fff4e3] to-[#fffdf8] shadow-[0_16px_26px_-18px_rgba(200,130,60,0.7)] ring-2 ring-sun/25'
+                      : 'border-[#e5d3bd] bg-gradient-to-br from-[#fffdfa] to-[#fbf3e6] shadow-[0_12px_22px_-18px_rgba(90,66,45,0.65)] hover:-translate-y-0.5 hover:border-sun/45'
+                  }`}
+                >
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-1.5 rounded-[12px] border border-dashed border-[#decbb5]/70"
+                  />
+                  <span className="relative text-[8px] tracking-[0.18em] text-ink-soft/55 sm:text-[9px]">
+                    LUCKY 7
+                  </span>
+                  <span
+                    className={`relative grid h-11 w-11 place-items-center rounded-full border border-dashed font-energy text-lg font-semibold shadow-sm sm:h-14 sm:w-14 sm:text-2xl ${
+                      selected
+                        ? 'border-sun/70 bg-white text-sun'
+                        : 'border-[#d9c6b0] bg-white/70 text-[#c4ae96]'
+                    }`}
+                  >
+                    ?
+                  </span>
+                  <span className="font-energy relative text-[11px] font-semibold text-[#5b4030] sm:text-xs">
+                    未知彩票
+                  </span>
+                  <span className="relative text-[8px] tracking-[0.16em] text-ink-soft/50 sm:text-[9px]">
+                    NO.0{ticketNo}
+                  </span>
+                  {selected && (
+                    <span className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-sun text-[11px] text-white shadow-sm">
+                      ✓
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="mt-4 flex items-center justify-end gap-3">
+            {selectedTicket && (
+              <span className="text-[11px] text-ink-soft">已选 NO.0{selectedTicket}</span>
+            )}
+            <button
+              type="button"
+              disabled={!selectedTicket || confirming}
+              onClick={handleConfirmTicket}
+              className="rounded-full bg-sun px-5 py-2 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition hover:brightness-[1.03] disabled:opacity-40"
+            >
+              {confirming ? '正在翻开…' : '确认'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="relative mt-3 overflow-hidden rounded-[22px] border border-[#e8d5bd] bg-gradient-to-br from-[#fffdf8] via-[#fffaf1] to-[#fff6e8] p-4 shadow-[0_18px_34px_-26px_rgba(90,66,45,0.8)]">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-[radial-gradient(circle,rgba(255,214,165,0.5),rgba(255,238,215,0)_68%)]"
+            />
+            <div className="relative flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] tracking-[0.2em] text-ink-soft/60">
+                  LUCKY 7 · 元气彩票
+                </p>
+                <h3 className="font-energy mt-1 text-lg font-semibold text-[#5b4030]">
+                  今日的五个小任务
+                </h3>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] text-ink-soft/60">NO.</p>
+                <p className="font-energy text-lg font-semibold tabular-nums text-[#a3611c]">
+                  0{lottery.ticket_no}
+                </p>
+              </div>
+            </div>
+
+            <div className="my-3 border-t border-dashed border-[#e3d1bb]" />
+
+            <div className="relative flex items-center justify-between text-[11px] text-ink-soft">
+              <span className="tabular-nums">
+                任务进度 {doneCount}/{tasks.length}
+              </span>
+              <span>{settled ? '今日已结束' : '勾选完成后不可取消'}</span>
+            </div>
+            <div className="relative mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#f0e4d5]">
+              <div
+                className="h-full rounded-full bg-mint transition-[width] duration-500"
+                style={{ width: `${tasks.length ? (doneCount / tasks.length) * 100 : 0}%` }}
+              />
+            </div>
+
+            <ul className="relative mt-3 space-y-1">
+              {tasks.map((task) => (
+                <li key={task.id}>
+                  <button
+                    type="button"
+                    disabled={task.done || busyTask !== null || lottery.status !== 'active'}
+                    onClick={() => handleTask(task.id)}
+                    className={`flex w-full items-start gap-2.5 rounded-[13px] px-2 py-2 text-left transition ${
+                      task.done
+                        ? 'cursor-default bg-[#f1faf5]'
+                        : 'hover:bg-white/85 disabled:opacity-60'
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border text-[11px] transition ${
+                        task.done
+                          ? 'border-mint bg-mint text-white'
+                          : busyTask === task.id
+                            ? 'border-sun bg-sun-soft text-sun'
+                            : 'border-[#d8c6b1] bg-white text-transparent'
+                      }`}
+                    >
+                      {busyTask === task.id ? '…' : '✓'}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={`block text-[13px] leading-relaxed ${
+                          task.done
+                            ? 'text-ink-soft line-through decoration-[#d8c6b1]'
+                            : 'text-ink'
+                        }`}
+                      >
+                        {task.text}
+                      </span>
+                      <span className="mt-1 inline-block rounded-full bg-cream px-2 py-0.5 text-[10px] text-ink-soft">
+                        {task.domain}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {settled ? (
+            <div className="mt-3 rounded-[22px] border border-[#efd6b3] bg-gradient-to-br from-[#fff7e8] to-[#fffdf8] p-4 shadow-[0_16px_30px_-26px_rgba(90,66,45,0.7)]">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-[#7a5a3a]">奖励区 · 幸运 7</p>
+                <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] text-ink-soft ring-1 ring-[#edd9bd]">
+                  已结算
+                </span>
+              </div>
+
+              <div className="mt-3 rounded-[16px] bg-white/70 px-3 py-3 ring-1 ring-[#f0e0ca]">
+                <LuckyNumbers
+                  numbers={lottery.lucky_numbers || []}
+                  highlight
+                />
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-dashed border-[#e8d4b8] pt-3">
+                <p className="text-xs leading-relaxed text-ink-soft">
+                  {hits > 0 ? (
+                    <>
+                      命中 <span className="font-semibold text-berry">{hits}</span> 个 7 / 17 ·
+                      奖励 ×{multiplier}
+                    </>
+                  ) : (
+                    '本次未命中 7 或 17 · 奖励 ×1'
+                  )}
+                </p>
+                <p className="font-energy text-2xl font-semibold leading-none text-[#d97720]">
+                  +{rewardEnergy}
+                  <span className="ml-1 text-xs font-normal text-ink-soft">元气</span>
+                </p>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-ink-soft/85">
+                基础奖励 {LOTTERY_BASE_REWARD} 元气，每出现一个 7 或 17 翻一倍。今日彩票机会已使用，明天再来。
+              </p>
+            </div>
+          ) : allDone && lottery.status === 'active' ? (
+            <div className="mt-3 rounded-[22px] border border-[#efd6b3] bg-gradient-to-br from-[#fff7e8] to-[#fffdf8] p-3 shadow-[0_16px_30px_-26px_rgba(90,66,45,0.7)] sm:p-4">
+              <div className="flex items-center justify-between gap-2 px-1 pb-2">
+                <p className="text-xs font-medium text-[#7a5a3a]">奖励区 · 幸运 7</p>
+                <p className="text-[10px] text-ink-soft">按住鼠标或手指擦拭刮开</p>
+              </div>
+
+              <div className="relative h-[154px] overflow-hidden rounded-[16px] bg-[#fffaf0] ring-1 ring-[#e8d4b8] sm:h-[168px]">
+                <ScratchSurface
+                  onReveal={handleRevealReward}
+                  threshold={SCRATCH_REVEAL_RATIO}
+                  variant="gold"
+                  hint="按住刮开奖励区"
+                  brushRadius={18}
+                  className="absolute inset-0"
+                >
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-2">
+                    <LuckyNumbers
+                      numbers={lottery.lucky_numbers || []}
+                      compact
+                    />
+                    <p className="text-[10px] text-ink-soft">
+                      每出现一个 7 或 17，奖励翻一倍
+                    </p>
+                  </div>
+                </ScratchSurface>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 flex items-center justify-center gap-2 rounded-[18px] border border-dashed border-[#e3d1bb] bg-[#fffaf2]/80 px-4 py-4 text-center text-xs text-ink-soft">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4 shrink-0 opacity-70"
+                aria-hidden
+              >
+                <rect x="5" y="11" width="14" height="9" rx="2" />
+                <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+              </svg>
+              完成全部 5 个小任务后，可刮开奖励区
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

@@ -159,6 +159,19 @@
   }
 }
 
+/* 探索手帐：暖色纸页与水彩晕染质感 */
+.journal-paper {
+  background-color: #fffdf7;
+  background-image:
+    radial-gradient(120% 90% at 8% 0%, rgba(255, 236, 210, 0.55), transparent 58%),
+    radial-gradient(90% 80% at 100% 100%, rgba(255, 240, 222, 0.5), transparent 62%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(185, 164, 142, 0.045) 0 1px,
+      transparent 1px 30px
+    );
+}
+
 /* 收藏展室：绒布台面与木纹展示台，用 CSS 织出质感，不占美术资源 */
 .showcase-velvet {
   background-color: rgba(248, 238, 224, 0.8);
