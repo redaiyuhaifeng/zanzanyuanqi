@@ -130,7 +130,7 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-[10px] tracking-[0.22em] text-ink-soft/65">POSTCARD · 02</p>
-          <h2 className="font-energy mt-0.5 text-[22px] font-semibold tracking-wide text-[#5b4030]">
+          <h2 className="font-energy mt-0.5 text-[24px] font-semibold tracking-wide text-[#5b4030]">
             任意彩票
           </h2>
         </div>
@@ -147,7 +147,7 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
 
       {!lottery ? (
         <>
-          <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+          <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">
             三张票面相同，凭直觉选一张。确认后今天的 1 次机会立即使用，不能更换或放弃。
           </p>
 

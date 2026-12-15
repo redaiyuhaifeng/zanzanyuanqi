@@ -31,6 +31,8 @@ function ProtectedLayout() {
 
   // 封面页铺满整屏，不套统一的内边距容器，避免出现多余边框
   const bare = pathname === '/'
+  // 探索页手账本需要更宽的画布
+  const wide = pathname.startsWith('/explore')
 
   return (
     <>
@@ -40,7 +42,11 @@ function ProtectedLayout() {
           <Outlet />
         </main>
       ) : (
-        <main className="mx-auto w-full max-w-5xl px-5 pb-24 pt-8">
+        <main
+          className={`mx-auto w-full px-5 pb-24 pt-8 ${
+            wide ? 'max-w-[1240px]' : 'max-w-5xl'
+          }`}
+        >
           <Outlet />
         </main>
       )}

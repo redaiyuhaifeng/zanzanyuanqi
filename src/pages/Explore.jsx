@@ -34,7 +34,7 @@ function PostcardIcon({ type }) {
         strokeWidth="1.7"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="h-[19px] w-[19px]"
+        className="h-[21px] w-[21px]"
         aria-hidden
       >
         <rect x="4" y="4" width="16" height="16" rx="2.5" />
@@ -50,7 +50,7 @@ function PostcardIcon({ type }) {
       strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="h-[19px] w-[19px]"
+      className="h-[21px] w-[21px]"
       aria-hidden
     >
       <path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 16.5z" />
@@ -88,59 +88,68 @@ function Postcard({
   onClick,
 }) {
   const tone = POSTCARD_TONES[toneKey]
-  const tilt = order === 1 ? '-rotate-[1.6deg]' : 'rotate-[1.2deg]'
+  const tilt = order === 1 ? '-rotate-[1.5deg]' : 'rotate-[1.1deg]'
 
   return (
-    <div
-      className={`${tilt} transition-transform duration-200 ${
-        active ? 'scale-[1.015]' : 'hover:scale-[1.01]'
-      }`}
-    >
+    <div className={`${tilt} transition-transform duration-200`}>
       <button
         type="button"
         onClick={onClick}
         aria-pressed={active}
-        className={`group relative w-full overflow-hidden rounded-[17px] border bg-[#fffdf9] p-4 text-left shadow-[0_16px_26px_-20px_rgba(90,66,45,0.7)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_20px_30px_-20px_rgba(90,66,45,0.8)] ${
+        className={`group relative w-full overflow-hidden rounded-[18px] border bg-gradient-to-br from-[#fffefb] to-[#fff9f0] p-5 text-left shadow-[0_18px_30px_-22px_rgba(90,66,45,0.75)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_22px_34px_-22px_rgba(90,66,45,0.85)] ${
           active ? 'border-sun/70 ring-2 ring-sun/25' : 'border-[#eadbc9]'
         }`}
       >
         <span
           aria-hidden
-          className={`pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full ${tone.blotch}`}
+          className={`pointer-events-none absolute -right-7 -top-9 h-32 w-32 rounded-full ${tone.blotch}`}
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-[5px] rounded-[13px] border border-dashed border-[#eadbc9]/60"
         />
 
-        {/* 邮戳 */} 
-        <span
+        {/* 邮戳与盖销波纹 */}
+        <svg
           aria-hidden
-          className="pointer-events-none absolute right-11 top-2 h-12 w-12 rounded-full border border-[#c9b099]/35"
-        />
-        <span
-          aria-hidden
-          className="pointer-events-none absolute right-[3.15rem] top-[0.9rem] h-8 w-8 rounded-full border border-dashed border-[#c9b099]/35"
-        />
+          viewBox="0 0 88 56"
+          className="pointer-events-none absolute right-9 top-2.5 h-[52px] w-[82px] -rotate-6 text-[#b99d84]/40"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+        >
+          <circle cx="27" cy="28" r="17" strokeWidth="1.4" />
+          <circle cx="27" cy="28" r="12.5" strokeWidth="0.8" strokeDasharray="2 2.4" />
+          <path d="M10 16c4-6.5 11-10 19-10.5" strokeWidth="1.1" />
+          <path
+            d="M47 20c10 3 18 3 28 0M49 28c10 3 17 3 25 0M47 36c10 3 18 3 28 0"
+            strokeWidth="1.3"
+            opacity="0.75"
+          />
+        </svg>
 
         <div className="relative flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[9px] tracking-[0.22em] text-ink-soft/60">
+            <p className="text-[10px] tracking-[0.22em] text-ink-soft/55">
               POSTCARD · 0{order}
             </p>
-            <p className="font-energy mt-1.5 text-[21px] font-semibold tracking-wide text-[#5b4030]">
+            <p className="font-energy mt-1.5 text-[24px] font-semibold leading-tight tracking-wide text-[#5b4030]">
               {title}
             </p>
           </div>
 
           <span
-            className={`relative grid h-11 w-9 shrink-0 rotate-3 place-items-center rounded-[3px] border border-dashed shadow-sm ${tone.stamp}`}
+            className={`relative grid h-12 w-10 shrink-0 rotate-3 place-items-center rounded-[3px] border border-dashed shadow-[0_3px_6px_rgba(90,66,45,0.12)] ${tone.stamp}`}
           >
             <PostcardIcon type={toneKey} />
           </span>
         </div>
 
-        <p className="relative mt-1.5 max-w-[86%] text-xs leading-relaxed text-ink-soft">
+        <p className="relative mt-2 max-w-[86%] text-[13px] leading-relaxed text-ink-soft">
           {subtitle}
         </p>
 
-        <div className="relative mt-4 flex items-center justify-between gap-2">
+        <div className="relative mt-5 flex items-center justify-between gap-2">
           <p
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
               active ? tone.activeBadge : 'bg-[#fbf5ec] text-ink-soft'
@@ -256,47 +265,56 @@ export default function Explore() {
         style={{ right: 'var(--lock-gutter, 0px)' }}
       />
 
-      <div className="mx-auto w-full max-w-[960px]">
+      <div className="mx-auto w-full max-w-[1140px]">
         <div className="relative">
-          {/* 书封 / 纸叠层 */}
+          {/* 书封 */}
           <div
             aria-hidden
-            className="absolute -inset-x-1.5 -inset-y-1.5 rounded-[34px] bg-gradient-to-br from-[#e8d0b5] via-[#f0dfc9] to-[#dcc0a2] shadow-[0_32px_62px_-36px_rgba(90,66,45,0.8),0_1px_0_rgba(255,255,255,0.65)_inset]"
+            className="absolute -inset-x-1.5 -inset-y-1.5 rounded-[36px] bg-gradient-to-br from-[#e5ccb0] via-[#efdcc5] to-[#d8bb9c] shadow-[0_38px_70px_-36px_rgba(90,66,45,0.85),0_1px_0_rgba(255,255,255,0.7)_inset]"
+          />
+          {/* 纸页叠层 */}
+          <div
+            aria-hidden
+            className="absolute inset-x-4 -bottom-2.5 h-12 rounded-b-[28px] bg-[#e6d3bd] shadow-[0_14px_22px_-14px_rgba(90,66,45,0.55)]"
+          />
+          <div
+            aria-hidden
+            className="absolute inset-x-2.5 -bottom-1.5 h-12 rounded-b-[28px] bg-[#f6ebdd]"
           />
 
-          <div className="journal-paper relative grid overflow-hidden rounded-[28px] shadow-[0_24px_50px_-34px_rgba(90,66,45,0.65),0_1px_0_rgba(255,255,255,0.85)_inset] ring-1 ring-white/70 md:grid-cols-[minmax(0,0.85fr)_18px_minmax(0,1.15fr)]">
+          <div className="journal-paper relative grid overflow-hidden rounded-[28px] shadow-[0_26px_52px_-36px_rgba(90,66,45,0.7),0_1px_0_rgba(255,255,255,0.85)_inset] ring-1 ring-white/70 md:grid-cols-[minmax(0,0.85fr)_20px_minmax(0,1.15fr)]">
             {/* 左页：明信片 */}
-            <section className="relative flex flex-col px-5 pb-6 pt-6 sm:px-6 sm:pt-7 md:min-h-[640px]">
+            <section className="relative flex flex-col px-5 pb-7 pt-7 sm:px-7 sm:pt-8 md:min-h-[880px] md:shadow-[inset_-16px_0_24px_-22px_rgba(120,90,60,0.6)]">
               <span
                 aria-hidden
-                className="pointer-events-none absolute -left-10 -top-12 h-44 w-44 rounded-full bg-[radial-gradient(circle,rgba(255,214,165,0.45),rgba(255,244,228,0)_70%)]"
+                className="pointer-events-none absolute -left-10 -top-12 h-52 w-52 rounded-full bg-[radial-gradient(circle,rgba(255,214,165,0.45),rgba(255,244,228,0)_70%)]"
               />
               <span
                 aria-hidden
-                className="pointer-events-none absolute -bottom-10 -right-8 h-36 w-36 rounded-full bg-[radial-gradient(circle,rgba(196,228,214,0.35),rgba(245,250,247,0)_70%)]"
+                className="pointer-events-none absolute -bottom-10 -right-8 h-44 w-44 rounded-full bg-[radial-gradient(circle,rgba(196,228,214,0.35),rgba(245,250,247,0)_70%)]"
               />
               {/* 贴角纸胶带 */}
               <span
                 aria-hidden
-                className="absolute -left-2 top-7 h-6 w-20 -rotate-6 rounded-[2px] bg-[#f2cdb0]/55 shadow-[0_2px_4px_rgba(90,66,45,0.12)]"
+                className="absolute -left-2 top-9 h-6 w-24 -rotate-6 rounded-[2px] bg-[#f2cdb0]/55 shadow-[0_2px_4px_rgba(90,66,45,0.12)]"
               />
 
               <header className="relative">
-                <p className="text-[10px] tracking-[0.28em] text-ink-soft/65">
+                <p className="text-[10px] tracking-[0.3em] text-ink-soft/60">
                   EXPLORE JOURNAL
                 </p>
-                <div className="mt-1 flex items-end justify-between gap-2">
-                  <h1 className="font-energy text-[26px] font-semibold leading-none tracking-wide text-[#5b4030]">
+                <div className="mt-1.5 flex items-end justify-between gap-2">
+                  <h1 className="font-energy text-[30px] font-semibold leading-none tracking-wide text-[#5b4030]">
                     探索手帐
                   </h1>
-                  <span className="pb-0.5 text-[11px] text-ink-soft/80">{todayLabel}</span>
+                  <span className="pb-0.5 text-[11px] text-ink-soft/75">{todayLabel}</span>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-ink-soft">
+                <p className="mt-2.5 text-xs leading-relaxed text-ink-soft">
                   挑一张明信片，翻开今天的小玩法。
                 </p>
               </header>
 
-              <div className="relative mt-6 flex flex-1 flex-col justify-center gap-5">
+              <div className="relative mt-8 flex flex-1 flex-col justify-center gap-7">
                 <Postcard
                   order={1}
                   title="九宫格"
@@ -319,25 +337,29 @@ export default function Explore() {
                 />
               </div>
 
-              <p className="relative mt-6 text-[10px] leading-relaxed text-ink-soft/65">
-                ✦ 每天都可以来翻两页，慢慢攒下自己的小进步。
-              </p>
-            </section>
-
-            {/* 中缝：桌面端竖向书脊阴影，窄屏隐藏 */}
-            <div aria-hidden className="relative hidden md:block">
-              <div className="absolute inset-y-0 -left-2 -right-2 bg-gradient-to-r from-transparent via-[#d4bea7]/55 to-transparent" />
-              <div className="absolute inset-y-5 left-1/2 w-px -translate-x-1/2 bg-[#e2d1be]" />
-              <div className="absolute inset-y-0 left-1/2 w-2 -translate-x-1/2 bg-gradient-to-r from-transparent via-[#c5ad95]/20 to-transparent" />
-            </div>
-
-            {/* 右页：玩法区 */}
-            <section className="journal-paper relative min-h-[460px] border-t border-[#eadccc] px-4 pb-7 pt-5 sm:px-7 sm:pt-7 md:min-h-[640px] md:border-t-0">
               <span
                 aria-hidden
-                className="pointer-events-none absolute -right-12 top-10 h-40 w-40 rounded-full bg-[radial-gradient(circle,rgba(255,226,190,0.35),rgba(255,246,235,0)_70%)]"
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 text-[9px] tracking-[0.35em] text-ink-soft/40"
+              >
+                01
+              </span>
+            </section>
+
+            {/* 中缝：桌面端竖向书脊阴影与缝线，窄屏隐藏 */}
+            <div aria-hidden className="relative hidden md:block">
+              <div className="absolute inset-y-0 -left-3 -right-3 bg-gradient-to-r from-transparent via-[#cfb79f]/60 to-transparent" />
+              <div className="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-gradient-to-b from-[#e7d6c3] via-[#c9b199] to-[#e7d6c3] opacity-70" />
+              <div className="absolute inset-y-7 left-1/2 -translate-x-1/2 border-l border-dashed border-[#b8997d]/45" />
+            </div>
+
+            {/* 右页：玩法区。三层内容叠放同一格并保留占位，切换明信片时不改变手账本高度 */}
+            <section className="journal-paper relative flex min-h-[640px] flex-col border-t border-[#eadccc] px-4 pb-8 pt-6 sm:px-7 sm:pt-8 md:min-h-[880px] md:border-t-0 md:shadow-[inset_16px_0_24px_-22px_rgba(120,90,60,0.6)] lg:px-8">
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -right-12 top-10 h-44 w-44 rounded-full bg-[radial-gradient(circle,rgba(255,226,190,0.35),rgba(255,246,235,0)_70%)]"
               />
-              <div className="relative">
+
+              <div className="relative flex flex-1 flex-col">
                 {error && (
                   <p className="mb-4 rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">
                     {error}
@@ -345,35 +367,52 @@ export default function Explore() {
                 )}
 
                 {loading ? (
-                  <div className="flex min-h-[360px] items-center justify-center text-xs text-ink-soft">
+                  <div className="flex flex-1 items-center justify-center text-xs text-ink-soft">
                     正在翻开手帐…
                   </div>
                 ) : (
-                  <>
-                    {!selected && (
-                      <div className="flex min-h-[380px] flex-col items-center justify-center gap-3 px-4 text-center">
-                        <span className="grid h-16 w-16 place-items-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#ffe9cd,#ffd9ae)] text-2xl text-[#c97932] shadow-[0_12px_20px_-14px_rgba(200,130,60,0.7)]">
+                  <div className="grid flex-1">
+                    <div
+                      aria-hidden={selected !== null}
+                      className={`col-start-1 row-start-1 ${
+                        selected === null ? '' : 'pointer-events-none invisible'
+                      }`}
+                    >
+                      <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 px-4 text-center">
+                        <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#ffe9cd,#ffd9ae)] text-2xl text-[#c97932] shadow-[0_14px_22px_-14px_rgba(200,130,60,0.75)] ring-1 ring-white/60">
                           ✦
                         </span>
-                        <p className="font-energy text-lg font-semibold tracking-wide text-[#5b4030]">
+                        <p className="font-energy text-xl font-semibold tracking-wide text-[#5b4030]">
                           今天想翻哪一页？
                         </p>
-                        <p className="max-w-[250px] text-xs leading-relaxed text-ink-soft">
+                        <p className="max-w-[260px] text-xs leading-relaxed text-ink-soft">
                           从左侧选一张明信片，右页就会展开对应的小玩法。
                         </p>
                       </div>
-                    )}
+                    </div>
 
-                    {!loading && user && (
+                    {user && (
                       <>
-                        <div className={selected === 'grid' ? '' : 'hidden'}>
+                        <div
+                          aria-hidden={selected !== 'grid'}
+                          inert={selected !== 'grid'}
+                          className={`col-start-1 row-start-1 ${
+                            selected === 'grid' ? '' : 'pointer-events-none invisible'
+                          }`}
+                        >
                           <ExploreGridPanel
                             grids={grids}
                             reload={reload}
                             notify={notify}
                           />
                         </div>
-                        <div className={selected === 'lottery' ? '' : 'hidden'}>
+                        <div
+                          aria-hidden={selected !== 'lottery'}
+                          inert={selected !== 'lottery'}
+                          className={`col-start-1 row-start-1 ${
+                            selected === 'lottery' ? '' : 'pointer-events-none invisible'
+                          }`}
+                        >
                           <ExploreLotteryPanel
                             lottery={lottery}
                             reload={reload}
@@ -382,11 +421,25 @@ export default function Explore() {
                         </div>
                       </>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
+
+              <span
+                aria-hidden
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 text-[9px] tracking-[0.35em] text-ink-soft/40"
+              >
+                02
+              </span>
             </section>
           </div>
+
+          {/* 书签带 */}
+          <div
+            aria-hidden
+            className="absolute left-1/2 top-full z-10 hidden h-11 w-4 -translate-x-1/2 -translate-y-2 bg-gradient-to-b from-[#d98a72] to-[#c26f59] shadow-[0_5px_6px_-4px_rgba(90,66,45,0.45)] md:block"
+            style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%)' }}
+          />
         </div>
       </div>
 

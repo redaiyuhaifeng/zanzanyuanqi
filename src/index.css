@@ -165,11 +165,13 @@
   background-image:
     radial-gradient(120% 90% at 8% 0%, rgba(255, 236, 210, 0.55), transparent 58%),
     radial-gradient(90% 80% at 100% 100%, rgba(255, 240, 222, 0.5), transparent 62%),
+    radial-gradient(rgba(150, 118, 88, 0.055) 0.7px, transparent 0.8px),
     repeating-linear-gradient(
       0deg,
-      rgba(185, 164, 142, 0.045) 0 1px,
+      rgba(185, 164, 142, 0.04) 0 1px,
       transparent 1px 30px
     );
+  background-size: auto, auto, 14px 14px, auto;
 }
 
 /* 收藏展室：绒布台面与木纹展示台，用 CSS 织出质感，不占美术资源 */

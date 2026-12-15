@@ -212,9 +212,15 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
 
   async function handleReveal(index) {
     if (!displayGrid || busyCell !== null) return
+    const startedAt = Date.now()
     setBusyCell(index)
     try {
       await revealGridCell(displayGrid.id, index)
+      // 等覆膜与底部提示淡出（300ms）后再呈现内容，衔接更自然
+      const elapsed = Date.now() - startedAt
+      if (elapsed < 300) {
+        await new Promise((resolve) => setTimeout(resolve, 300 - elapsed))
+      }
       await reload()
     } catch (err) {
       notify(exploreErrorMessage(err))
@@ -245,7 +251,7 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-[10px] tracking-[0.22em] text-ink-soft/65">POSTCARD · 01</p>
-          <h2 className="font-energy mt-0.5 text-[22px] font-semibold tracking-wide text-[#5b4030]">
+          <h2 className="font-energy mt-0.5 text-[24px] font-semibold tracking-wide text-[#5b4030]">
             九宫格
           </h2>
         </div>
@@ -268,7 +274,7 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
       {!displayGrid ? (
         remaining > 0 ? (
           <>
-            <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+            <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">
               在九格里写下今天想完成的九件小事，填满后点确定。每格最多 {GRID_CELL_MAX} 字，九格内容不能相同。
             </p>
 
@@ -284,7 +290,7 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
                     onChange={(event) => updateDraft(index, event.target.value)}
                     placeholder={`第 ${index + 1} 格`}
                     aria-label={`九宫格第 ${index + 1} 格`}
-                    className="h-full w-full resize-none bg-transparent px-0.5 pb-3 pt-1 text-center text-[11px] leading-[1.35] text-ink outline-none placeholder:text-ink-soft/40 sm:text-xs"
+                    className="h-full w-full resize-none bg-transparent px-0.5 pb-3 pt-1 text-center text-xs leading-[1.4] text-ink outline-none placeholder:text-ink-soft/40 sm:text-[13px]"
                   />
                   <span className="pointer-events-none absolute bottom-1 right-1.5 text-[9px] tabular-nums text-ink-soft/40">
                     {value.length}/{GRID_CELL_MAX}
@@ -364,7 +370,7 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
               ) : null}
             </div>
           ) : (
-            <p className="mt-2 text-xs leading-relaxed text-ink-soft">
+            <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
               {isScratch
                 ? openCount >= GRID_SCRATCH_OPEN_LIMIT
                   ? '已刮开两格，先在已刮开的格子上打勾，再刮下一格。'
@@ -373,7 +379,7 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
             </p>
           )}
 
-          <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-2.5">
+          <div className="mt-4 grid grid-cols-3 gap-2.5 sm:gap-3">
             {displayCells.map((cell, index) => {
               const isDone = doneList.includes(index)
 
@@ -382,12 +388,12 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
                   return (
                     <div
                       key={index}
-                      className="relative aspect-square rounded-[15px] border border-[#cfe6dc] bg-[#f1faf5] p-1.5"
+                      className="relative aspect-square animate-fade rounded-[16px] border border-[#cfe6dc] bg-[#f1faf5] p-2"
                     >
-                      <span className="flex h-full w-full items-center justify-center break-words pb-0.5 pt-2 text-center text-[10px] leading-[1.35] text-ink sm:text-[11.5px]">
+                      <span className="flex h-full w-full items-center justify-center break-words pb-0.5 pt-2 text-center text-[11px] leading-[1.4] text-ink sm:text-[13px]">
                         {cell}
                       </span>
-                      <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-mint text-[11px] text-white shadow-sm">
+                      <span className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-mint text-xs text-white shadow-sm">
                         ✓
                       </span>
                     </div>
@@ -402,12 +408,12 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
                       disabled={!isActive || busyCell !== null}
                       onClick={() => handleCheck(index)}
                       aria-label={`将第 ${index + 1} 格打勾完成`}
-                      className="group relative aspect-square rounded-[15px] border border-sun/60 bg-white p-1.5 shadow-[0_0_0_3px_rgba(245,158,66,0.12)] transition hover:-translate-y-0.5 hover:shadow-[0_12px_18px_-14px_rgba(90,66,45,0.7)] disabled:opacity-70"
+                      className="group relative aspect-square animate-fade rounded-[16px] border border-sun/60 bg-white p-2 shadow-[0_0_0_3px_rgba(245,158,66,0.12)] transition hover:-translate-y-0.5 hover:shadow-[0_12px_18px_-14px_rgba(90,66,45,0.7)] disabled:opacity-70"
                     >
-                      <span className="flex h-full w-full items-center justify-center break-words pb-0.5 pt-2 text-center text-[10px] leading-[1.35] text-ink sm:text-[11.5px]">
+                      <span className="flex h-full w-full items-center justify-center break-words pb-0.5 pt-2 text-center text-[11px] leading-[1.4] text-ink sm:text-[13px]">
                         {cell}
                       </span>
-                      <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full border border-sun bg-white text-[11px] text-sun shadow-sm">
+                      <span className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full border border-sun bg-white text-xs text-sun shadow-sm">
                         {busyCell === index ? '…' : ''}
                       </span>
                     </button>
@@ -418,7 +424,7 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
                 return (
                   <div
                     key={index}
-                    className="relative aspect-square overflow-hidden rounded-[15px] border border-[#e3d3c0] bg-[#fbf4e8]"
+                    className="relative aspect-square overflow-hidden rounded-[16px] border border-[#e3d3c0] bg-[#fbf4e8] shadow-[inset_0_1px_2px_rgba(120,90,60,0.12)]"
                   >
                     <ScratchSurface
                       onReveal={() => handleReveal(index)}
@@ -428,7 +434,14 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
                       brushRadius={12}
                       className="relative h-full w-full"
                     />
-                    {!canScratch && isActive && (
+                    <span
+                      className={`pointer-events-none absolute inset-x-1 bottom-1.5 z-10 select-none text-center text-[8px] leading-[1.25] tracking-tight text-[#7a6657]/80 transition-opacity duration-300 sm:bottom-2 sm:text-[9px] ${
+                        busyCell === index ? 'opacity-0' : 'opacity-100'
+                      }`}
+                    >
+                      干净刮开后内容呈现哦
+                    </span>
+                    {openCount >= GRID_SCRATCH_OPEN_LIMIT && isActive && (
                       <button
                         type="button"
                         onClick={() => notify('先把已刮开的格子打勾，才能继续刮开下一格')}
@@ -452,7 +465,7 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
                   onClick={() => handleCheck(index)}
                   aria-label={`${isDone ? '取消完成' : '完成'}第 ${index + 1} 格`}
                   aria-pressed={isDone}
-                  className={`group relative aspect-square rounded-[15px] border p-1.5 transition-all duration-200 disabled:cursor-default ${
+                  className={`group relative aspect-square rounded-[16px] border p-2 transition-all duration-200 disabled:cursor-default ${
                     isDone
                       ? 'border-[#cfe6dc] bg-[#f1faf5]'
                       : isActive
@@ -460,11 +473,11 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
                         : 'border-[#ead8c5] bg-[#fffdf9]'
                   }`}
                 >
-                  <span className="flex h-full w-full items-center justify-center break-words pb-0.5 pt-2 text-center text-[10px] leading-[1.35] text-ink sm:text-[11.5px]">
+                  <span className="flex h-full w-full items-center justify-center break-words pb-0.5 pt-2 text-center text-[11px] leading-[1.4] text-ink sm:text-[13px]">
                     {cell}
                   </span>
                   <span
-                    className={`absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full text-[11px] transition ${
+                    className={`absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full text-xs transition ${
                       isDone
                         ? 'bg-mint text-white shadow-sm'
                         : 'border border-[#e4ceb8] bg-white/90 text-transparent group-hover:border-sun'
