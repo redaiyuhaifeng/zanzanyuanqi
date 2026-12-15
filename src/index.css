@@ -191,3 +191,189 @@
     repeating-linear-gradient(90deg, rgba(126, 88, 54, 0.12) 0 1px, transparent 1px 7px),
     linear-gradient(180deg, rgba(226, 195, 158, 0.9), rgba(190, 152, 112, 0.95));
 }
+
+/* ---------- 待拆：盲卡 / 盲袋 撕开、盲盒打开动画 ---------- */
+@keyframes unbox-stage-in {
+  from {
+    opacity: 0;
+    transform: scale(0.88) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes unbox-shake {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  15% {
+    transform: rotate(-6deg) scale(1.04);
+  }
+  30% {
+    transform: rotate(6deg) scale(1.05);
+  }
+  45% {
+    transform: rotate(-5deg) scale(1.04);
+  }
+  60% {
+    transform: rotate(4deg) scale(1.03);
+  }
+  75% {
+    transform: rotate(-2deg) scale(1.02);
+  }
+}
+
+@keyframes unbox-tear-top {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  20% {
+    transform: translate(
+        calc(var(--unbox-tx, 40px) * 0.18),
+        calc(var(--unbox-ty, -64px) * 0.18)
+      )
+      rotate(calc(var(--unbox-rot, 20deg) * 0.2));
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--unbox-tx, 40px), var(--unbox-ty, -64px))
+      rotate(var(--unbox-rot, 20deg));
+    opacity: 0;
+  }
+}
+
+@keyframes unbox-tear-body {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(3px) rotate(var(--unbox-body-rot, 3deg));
+  }
+  100% {
+    transform: translateY(6px) rotate(var(--unbox-body-rot, 3deg));
+  }
+}
+
+@keyframes unbox-glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  35% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes unbox-spark {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx, 40px), var(--dy, -40px)) scale(1.1) rotate(70deg);
+  }
+}
+
+.unbox-stage {
+  animation: unbox-stage-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.unbox-shake {
+  animation: unbox-shake 0.36s ease-in-out both;
+}
+
+.unbox-piece-top {
+  animation: unbox-tear-top 0.46s cubic-bezier(0.32, 0, 0.67, 0) 0.36s both;
+}
+
+.unbox-piece-body {
+  animation: unbox-tear-body 0.46s ease-out 0.36s both;
+}
+
+.unbox-glow {
+  animation: unbox-glow 0.72s ease-out 0.32s both;
+}
+
+.unbox-spark {
+  animation: unbox-spark 0.62s ease-out var(--delay, 0.4s) both;
+}
+
+/* ---------- 彩票奖励区：刮开后立即结算的庆祝动效 ---------- */
+@keyframes lucky-ring-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes settle-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 66, 0);
+  }
+  35% {
+    box-shadow:
+      0 0 0 6px rgba(245, 158, 66, 0.22),
+      0 0 28px rgba(245, 158, 66, 0.35);
+  }
+}
+
+@keyframes settle-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes settle-spark {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx, 30px), var(--dy, -34px)) scale(1.05) rotate(60deg);
+  }
+}
+
+.lucky-ring-draw ellipse,
+.lucky-ring-draw path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: lucky-ring-draw 0.55s ease-out 0.12s forwards;
+}
+
+.settle-celebrate {
+  animation: settle-glow 1.1s ease-out 0.15s 2;
+}
+
+.settle-pop {
+  animation: settle-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.settle-spark {
+  animation: settle-spark 0.9s ease-out var(--delay, 0.2s) both;
+}

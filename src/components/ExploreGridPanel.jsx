@@ -212,15 +212,9 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
 
   async function handleReveal(index) {
     if (!displayGrid || busyCell !== null) return
-    const startedAt = Date.now()
     setBusyCell(index)
     try {
       await revealGridCell(displayGrid.id, index)
-      // 等覆膜与底部提示淡出（300ms）后再呈现内容，衔接更自然
-      const elapsed = Date.now() - startedAt
-      if (elapsed < 300) {
-        await new Promise((resolve) => setTimeout(resolve, 300 - elapsed))
-      }
       await reload()
     } catch (err) {
       notify(exploreErrorMessage(err))

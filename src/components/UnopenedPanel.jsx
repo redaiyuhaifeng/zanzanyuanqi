@@ -1,9 +1,30 @@
 import { useEffect, useMemo, useState } from 'react'
 import BoxIcon from './BoxIcon'
-import { getSeries } from '../data/cards'
-import { BADGE_SERIES, FIGURE_SERIES, SHOP_GOODS } from '../data/collection'
+import UnboxAnimation, { UNBOX_LEAVE_MS, UNBOX_MIN_MS } from './UnboxAnimation'
+import { CARDS, getSeries } from '../data/cards'
+import { BADGE_SERIES, BADGES, FIGURE_SERIES, SHOP_GOODS } from '../data/collection'
 import { openShopItems } from '../lib/api'
-import { badgeArtCandidates, cardArtCandidates, figureFrameUrl } from '../lib/assets'
+import {
+  badgeArtCandidates,
+  cardArtCandidates,
+  figureFrameUrl,
+  preloadImage,
+} from '../lib/assets'
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// 弹窗里可能出现的缩略图：提前在后台加载，打开时不用等图片慢慢刷出来
+const RESULT_ART_URLS = [
+  ...CARDS.map((card) => cardArtCandidates(getSeries(card.series).folder, card.name)[0]),
+  ...BADGES.map((badge) => badgeArtCandidates(BADGE_SERIES.folder, badge.name)[0]),
+  ...FIGURE_SERIES.items.map((figure) => figureFrameUrl(FIGURE_SERIES.folder, figure.name, 0)),
+]
+
+function preloadResultArt(items = []) {
+  items.forEach((item) => {
+    preloadImage(artOf(item))
+  })
+}
 
 function nameOf(item) {
   if (item.itemType === 'card') return item.card.name
@@ -55,13 +76,17 @@ function OpenResultModal({ open, result, onClose }) {
 
   if (!open || !result) return null
 
+  const items = result.items
+  const single = items.length === 1
+  const itemWidth = single
+    ? 'w-[168px]'
+    : items.length === 2
+      ? 'w-[calc(50%-6px)]'
+      : 'w-[calc(50%-5px)] sm:w-[calc(33.333%-7px)]'
+
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center overflow-hidden p-4">
-      <div
-        onClick={onClose}
-        aria-hidden
-        className="absolute inset-0 bg-[#3a2e28]/50 backdrop-blur-[2px]"
-      />
+      <div onClick={onClose} aria-hidden className="absolute inset-0" />
 
       <div
         role="dialog"
@@ -72,7 +97,7 @@ function OpenResultModal({ open, result, onClose }) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-[17px] font-medium">
-              拆开了 {result.items.length} 个{result.label}
+              拆开了 {items.length} 个{result.label}
             </h2>
             <p className="mt-1 text-[12px] text-ink-soft">本次共得 {result.pointsGained} 积分</p>
           </div>
@@ -86,16 +111,19 @@ function OpenResultModal({ open, result, onClose }) {
           </button>
         </div>
 
-        <ul className="mt-4 grid max-h-[48vh] grid-cols-2 gap-2.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
-          {result.items.map((item, index) => (
+        <ul className="mt-4 flex max-h-[48vh] flex-wrap justify-center gap-2.5 overflow-y-auto pr-0.5">
+          {items.map((item, index) => (
             <li
               key={`${item.itemType}-${item.itemId}-${index}`}
-              className="flex flex-col items-center gap-1 rounded-2xl border border-line bg-cream/50 px-2 pb-2.5 pt-2"
+              className={`flex flex-col items-center gap-1 rounded-2xl border border-line bg-cream/50 px-2 pb-2.5 pt-2 ${itemWidth}`}
             >
               <img
                 src={artOf(item)}
                 alt={nameOf(item)}
-                className="h-[78px] w-full object-contain drop-shadow-[0_8px_10px_rgba(122,94,60,0.22)]"
+                draggable={false}
+                className={`w-full object-contain drop-shadow-[0_8px_10px_rgba(122,94,60,0.22)] ${
+                  single ? 'h-[118px]' : 'h-[78px]'
+                }`}
               />
               <p className="max-w-full truncate text-[12px] font-medium text-ink">
                 {nameOf(item)}
@@ -133,6 +161,31 @@ export default function UnopenedPanel({ items = [], loading = false, userId, onO
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
   const [resultOpen, setResultOpen] = useState(false)
+  const [opening, setOpening] = useState(null)
+  const [unboxLeaving, setUnboxLeaving] = useState(false)
+
+  // 后台预加载可能开出的藏品缩略图，打开结果弹窗时直接命中缓存
+  useEffect(() => {
+    let cancelled = false
+    let idleId = null
+    let timerId = null
+    const run = () => {
+      if (cancelled) return
+      RESULT_ART_URLS.forEach((url) => preloadImage(url))
+    }
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(run, { timeout: 1500 })
+    } else {
+      timerId = setTimeout(run, 300)
+    }
+    return () => {
+      cancelled = true
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId)
+      }
+      if (timerId !== null) clearTimeout(timerId)
+    }
+  }, [])
 
   const stock = useMemo(() => {
     const next = { card: 0, bag: 0, box: 0 }
@@ -173,13 +226,27 @@ export default function UnopenedPanel({ items = [], loading = false, userId, onO
     if (!userId || pending || activeStock <= 0) return
     setPending(true)
     setError('')
+    const label = activeGoods?.label ?? ''
+    setOpening({ kind, count: validCount, label })
+    setUnboxLeaving(false)
+    const startedAt = Date.now()
     try {
       const next = await openShopItems(userId, kind, validCount)
-      setResult({ ...next, label: activeGoods?.label ?? '' })
+      // 拆开动画期间先把结果缩略图拉进缓存
+      preloadResultArt(next.items)
+      const elapsed = Date.now() - startedAt
+      if (elapsed < UNBOX_MIN_MS) {
+        await delay(UNBOX_MIN_MS - elapsed)
+      }
+      setUnboxLeaving(true)
+      await delay(UNBOX_LEAVE_MS)
+      setOpening(null)
+      setResult({ ...next, label })
       setResultOpen(true)
       setCount(1)
       await onOpened?.()
     } catch (err) {
+      setOpening(null)
       setError(err.message)
     } finally {
       setPending(false)
@@ -277,6 +344,15 @@ export default function UnopenedPanel({ items = [], loading = false, userId, onO
       )}
 
       {error && <p className="mt-3 text-xs text-berry">{error}</p>}
+
+      {opening && (
+        <UnboxAnimation
+          kind={opening.kind}
+          count={opening.count}
+          label={opening.label}
+          leaving={unboxLeaving}
+        />
+      )}
 
       <OpenResultModal
         open={resultOpen}

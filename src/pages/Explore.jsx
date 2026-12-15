@@ -375,7 +375,7 @@ export default function Explore() {
                     <div
                       aria-hidden={selected !== null}
                       className={`col-start-1 row-start-1 ${
-                        selected === null ? '' : 'pointer-events-none invisible'
+                        selected === null ? '' : 'pointer-events-none opacity-0'
                       }`}
                     >
                       <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 px-4 text-center">
@@ -397,7 +397,7 @@ export default function Explore() {
                           aria-hidden={selected !== 'grid'}
                           inert={selected !== 'grid'}
                           className={`col-start-1 row-start-1 ${
-                            selected === 'grid' ? '' : 'pointer-events-none invisible'
+                            selected === 'grid' ? '' : 'pointer-events-none opacity-0'
                           }`}
                         >
                           <ExploreGridPanel
@@ -410,7 +410,7 @@ export default function Explore() {
                           aria-hidden={selected !== 'lottery'}
                           inert={selected !== 'lottery'}
                           className={`col-start-1 row-start-1 ${
-                            selected === 'lottery' ? '' : 'pointer-events-none invisible'
+                            selected === 'lottery' ? '' : 'pointer-events-none opacity-0'
                           }`}
                         >
                           <ExploreLotteryPanel

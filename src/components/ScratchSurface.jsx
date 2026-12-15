@@ -174,6 +174,43 @@ export default function ScratchSurface({
     ctx.restore()
   }
 
+  // 刮到阈值后，快速把剩下的覆膜从中间向外清掉，再触发揭晓
+  function clearRemaining() {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return Promise.resolve()
+    const rect = canvas.getBoundingClientRect()
+    const w = rect.width
+    const h = rect.height
+    if (w < 1 || h < 1) return Promise.resolve()
+
+    const cx = w / 2
+    const cy = h / 2
+    const maxRadius = Math.hypot(w / 2, h / 2) + 8
+    const duration = 180
+    const start = performance.now()
+
+    return new Promise((resolve) => {
+      const step = (now) => {
+        const t = Math.min(1, Math.max(0, (now - start) / duration))
+        const eased = 1 - Math.pow(1 - t, 2)
+        ctx.save()
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.fillStyle = 'rgba(0, 0, 0, 1)'
+        ctx.beginPath()
+        ctx.arc(cx, cy, maxRadius * eased, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+        if (t < 1) {
+          requestAnimationFrame(step)
+        } else {
+          resolve()
+        }
+      }
+      requestAnimationFrame(step)
+    })
+  }
+
   function checkProgress() {
     if (lockedRef.current) return
     const canvas = canvasRef.current
@@ -196,10 +233,13 @@ export default function ScratchSurface({
 
     if (cleared / total >= threshold) {
       lockedRef.current = true
-      setClearing(true)
-      Promise.resolve(onReveal?.()).catch(() => {
-        lockedRef.current = false
-        setClearing(false)
+      clearRemaining().then(() => {
+        setClearing(true)
+        Promise.resolve(onReveal?.()).catch(() => {
+          lockedRef.current = false
+          setClearing(false)
+          paintFilm()
+        })
       })
     }
   }

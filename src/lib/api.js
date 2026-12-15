@@ -489,16 +489,21 @@ export async function listShopItems() {
 }
 
 // 用元气买一个商品，先放进待拆，不立刻抽
-export async function buyShopItem(userId, kind) {
+export async function buyShopItem(userId, kind, count = 1) {
   const goods = SHOP_GOODS.find((item) => item.kind === kind)
   if (!goods) throw new Error('找不到这个商品')
+
+  const amount = Math.max(1, Math.floor(count))
+  const totalPrice = goods.price * amount
 
   const profile = await getProfile(userId)
   if (!profile) throw new Error('找不到个人信息')
   const energy = profile.energy ?? 0
-  if (energy < goods.price) throw new Error(`元气还差 ${goods.price - energy} 点`)
+  if (energy < totalPrice) {
+    throw new Error(`元气不足，无法购买（还差 ${totalPrice - energy} 元气）`)
+  }
 
-  const nextEnergy = energy - goods.price
+  const nextEnergy = energy - totalPrice
   const { error: profileError } = await supabase
     .from('profiles')
     .update({ energy: nextEnergy })
@@ -507,19 +512,17 @@ export async function buyShopItem(userId, kind) {
 
   const { error: ledgerError } = await supabase.from('energy_ledger').insert({
     user_id: userId,
-    delta: -goods.price,
+    delta: -totalPrice,
     reason: 'gacha',
-    note: `购买${goods.label}`,
+    note: amount > 1 ? `购买${goods.label}×${amount}` : `购买${goods.label}`,
   })
   if (ledgerError) throw ledgerError
 
-  const { error: itemError } = await supabase.from('shop_items').insert({
-    user_id: userId,
-    kind,
-  })
+  const rows = Array.from({ length: amount }, () => ({ user_id: userId, kind }))
+  const { error: itemError } = await supabase.from('shop_items').insert(rows)
   if (itemError) throw itemError
 
-  return { energy: nextEnergy }
+  return { energy: nextEnergy, count: amount }
 }
 
 // 拆开 count 个同一种待拆物品：每个独立按概率抽，结果进收藏并计积分

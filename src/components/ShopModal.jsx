@@ -6,10 +6,19 @@ import { SHOP_GOODS } from '../data/collection'
 import { buyShopItem } from '../lib/api'
 
 // 店铺：三个货架格，用元气购买后放进「我的 · 待拆」
+const MAX_BUY_COUNT = 99
+
 export default function ShopModal({ open, onClose }) {
   const { user, profile, refreshProfile } = useAuth()
   const [buying, setBuying] = useState(null)
+  const [counts, setCounts] = useState({ card: 1, bag: 1, box: 1 })
   const [flash, setFlash] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    setCounts({ card: 1, bag: 1, box: 1 })
+    setFlash('')
+  }, [open])
 
   useEffect(() => {
     if (!open) return undefined
@@ -52,18 +61,33 @@ export default function ShopModal({ open, onClose }) {
 
   const energy = profile?.energy ?? 0
 
+  function adjustCount(kind, delta) {
+    setCounts((prev) => {
+      const current = prev[kind] ?? 1
+      const next = Math.min(MAX_BUY_COUNT, Math.max(1, current + delta))
+      return next === current ? prev : { ...prev, [kind]: next }
+    })
+  }
+
   async function handleBuy(goods) {
     if (!user || buying) return
-    if (energy < goods.price) {
-      setFlash(`元气还差 ${goods.price - energy} 点`)
+    const qty = counts[goods.kind] ?? 1
+    const total = goods.price * qty
+    if (energy < total) {
+      setFlash(`元气不足，无法购买（还差 ${total - energy} 元气）`)
       return
     }
 
     setBuying(goods.kind)
     try {
-      await buyShopItem(user.id, goods.kind)
+      await buyShopItem(user.id, goods.kind, qty)
       await refreshProfile()
-      setFlash(`已购买${goods.label}，已放入我的 · 待拆`)
+      setFlash(
+        qty > 1
+          ? `已购买 ${qty} 个${goods.label}，已放入我的 · 待拆`
+          : `已购买${goods.label}，已放入我的 · 待拆`,
+      )
+      setCounts((prev) => ({ ...prev, [goods.kind]: 1 }))
     } catch (err) {
       setFlash(err.message)
     } finally {
@@ -133,7 +157,9 @@ export default function ShopModal({ open, onClose }) {
 
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-5">
               {SHOP_GOODS.map((goods) => {
-                const affordable = energy >= goods.price
+                const qty = counts[goods.kind] ?? 1
+                const total = goods.price * qty
+                const affordable = energy >= total
                 const pending = buying === goods.kind
 
                 return (
@@ -171,22 +197,51 @@ export default function ShopModal({ open, onClose }) {
                       <p className="text-[13px] tabular-nums text-ink-soft">
                         {goods.price} 元气 / 个
                       </p>
+                      <div className="mt-1.5 flex w-full max-w-[168px] items-center justify-between rounded-full border border-[#e6d1b3] bg-white/80 px-1 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                        <button
+                          type="button"
+                          onClick={() => adjustCount(goods.kind, -1)}
+                          disabled={pending || qty <= 1}
+                          aria-label={`减少${goods.label}数量`}
+                          className="grid h-7 w-7 place-items-center rounded-full text-base leading-none text-ink transition-colors hover:bg-cream disabled:opacity-35"
+                        >
+                          −
+                        </button>
+                        <span
+                          aria-live="polite"
+                          className="min-w-[2ch] text-center text-[14px] font-semibold tabular-nums text-ink"
+                        >
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => adjustCount(goods.kind, 1)}
+                          disabled={pending || qty >= MAX_BUY_COUNT}
+                          aria-label={`增加${goods.label}数量`}
+                          className="grid h-7 w-7 place-items-center rounded-full text-base leading-none text-ink transition-colors hover:bg-cream disabled:opacity-35"
+                        >
+                          +
+                        </button>
+                      </div>
+                      {qty > 1 && (
+                        <p className="text-[11px] tabular-nums text-[#b08968]">合计 {total} 元气</p>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleBuy(goods)}
-                        disabled={pending || !affordable}
+                        disabled={pending}
                         className={[
                           'mt-1.5 w-full max-w-[168px] rounded-2xl py-2 text-sm font-medium transition-all duration-200',
                           affordable
                             ? 'bg-sun text-white shadow-[0_10px_18px_-12px_rgba(245,158,66,0.95)] hover:brightness-[1.03] active:scale-[0.98]'
-                            : 'cursor-not-allowed bg-[#ece0d2] text-[#b3a292]',
+                            : 'bg-[#ece0d2] text-[#b3a292] active:scale-[0.98]',
                         ].join(' ')}
                       >
                         {pending ? '购买中…' : affordable ? '购买' : '元气不足'}
                       </button>
                       {!affordable && (
                         <p className="text-[11px] text-[#b08968]">
-                          还差 {goods.price - energy} 元气
+                          还差 {total - energy} 元气
                         </p>
                       )}
                     </div>

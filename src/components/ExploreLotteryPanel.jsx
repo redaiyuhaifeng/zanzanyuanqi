@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ScratchSurface from './ScratchSurface'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -15,7 +15,15 @@ import {
   luckyMultiplier,
 } from '../data/explore'
 
-function LuckyNumbers({ numbers = [], highlight = false, compact = false }) {
+const SETTLE_SPARKS = [
+  { left: '16%', top: '24%', dx: '-18px', dy: '-26px', delay: '0.15s' },
+  { left: '84%', top: '20%', dx: '20px', dy: '-24px', delay: '0.2s' },
+  { left: '11%', top: '62%', dx: '-22px', dy: '10px', delay: '0.25s' },
+  { left: '89%', top: '58%', dx: '22px', dy: '8px', delay: '0.3s' },
+  { left: '50%', top: '9%', dx: '0px', dy: '-24px', delay: '0.18s' },
+]
+
+function LuckyNumbers({ numbers = [], highlight = false, compact = false, celebrate = false }) {
   return (
     <div className={`grid grid-cols-5 ${compact ? 'gap-1' : 'gap-2 sm:gap-2.5'}`}>
       {numbers.map((value, index) => {
@@ -34,10 +42,12 @@ function LuckyNumbers({ numbers = [], highlight = false, compact = false }) {
                 strokeWidth="2.2"
                 strokeLinecap="round"
                 aria-hidden
-                className="pointer-events-none absolute -inset-0.5 h-[calc(100%_+_4px)] w-[calc(100%_+_4px)] -rotate-6 text-berry"
+                className={`pointer-events-none absolute -inset-0.5 h-[calc(100%_+_4px)] w-[calc(100%_+_4px)] -rotate-6 text-berry ${
+                  celebrate ? 'lucky-ring-draw' : ''
+                }`}
               >
-                <ellipse cx="24" cy="24" rx="21" ry="18.5" />
-                <path d="M10.5 18.5c4-7 12-10.5 20-9.5" opacity="0.55" />
+                <ellipse cx="24" cy="24" rx="21" ry="18.5" pathLength="1" />
+                <path d="M10.5 18.5c4-7 12-10.5 20-9.5" pathLength="1" opacity="0.55" />
               </svg>
             )}
             <span
@@ -45,7 +55,8 @@ function LuckyNumbers({ numbers = [], highlight = false, compact = false }) {
                 lucky
                   ? 'bg-berry/10 text-berry'
                   : 'bg-white/90 text-ink ring-1 ring-[#ead8c5]'
-              }`}
+              } ${celebrate ? 'settle-pop' : ''}`}
+              style={celebrate ? { animationDelay: `${0.05 + index * 0.05}s` } : undefined}
             >
               {value}
             </span>
@@ -61,18 +72,60 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
   const [selectedTicket, setSelectedTicket] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [busyTask, setBusyTask] = useState(null)
+  const [optimistic, setOptimistic] = useState(null)
+  const [celebrate, setCelebrate] = useState(false)
+  const [displayReward, setDisplayReward] = useState(0)
+  const settleRef = useRef(false)
 
   const tasks = Array.isArray(lottery?.tasks) ? lottery.tasks : []
   const doneCount = tasks.filter((task) => task.done).length
   const allDone = tasks.length > 0 && doneCount === tasks.length
-  const settled = Boolean(lottery && (lottery.scratched || lottery.status === 'done'))
-  const hits = settled ? countLuckyHits(lottery.lucky_numbers || []) : 0
+  const dbSettled = Boolean(lottery && (lottery.scratched || lottery.status === 'done'))
+  const settled = dbSettled || Boolean(optimistic)
+  const luckyNumbers = Array.isArray(lottery?.lucky_numbers) ? lottery.lucky_numbers : []
+  const hits = settled
+    ? optimistic
+      ? optimistic.hits
+      : countLuckyHits(luckyNumbers)
+    : 0
   const multiplier = settled
-    ? lottery.reward_multiplier || luckyMultiplier(hits)
+    ? optimistic
+      ? optimistic.multiplier
+      : lottery.reward_multiplier || luckyMultiplier(hits)
     : 1
   const rewardEnergy = settled
-    ? lottery.reward_energy ?? LOTTERY_BASE_REWARD * multiplier
+    ? optimistic
+      ? optimistic.rewardEnergy
+      : (lottery.reward_energy ?? LOTTERY_BASE_REWARD * multiplier)
     : 0
+  const shownReward = celebrate ? displayReward : rewardEnergy
+
+  // 数据库结算完成后，用真实结果替换本地乐观结果
+  useEffect(() => {
+    if (dbSettled && optimistic) setOptimistic(null)
+  }, [dbSettled, optimistic])
+
+  useEffect(() => {
+    if (!celebrate) return undefined
+    const timer = setTimeout(() => setCelebrate(false), 2600)
+    return () => clearTimeout(timer)
+  }, [celebrate])
+
+  // 奖励数字滚动出现，让结算有明确反馈
+  useEffect(() => {
+    if (!celebrate) return undefined
+    let frame = 0
+    const duration = 700
+    const start = performance.now()
+    const tick = (now) => {
+      const t = Math.min(1, Math.max(0, (now - start) / duration))
+      const eased = 1 - Math.pow(1 - t, 3)
+      setDisplayReward(Math.round(rewardEnergy * eased))
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [celebrate, rewardEnergy])
 
   async function handleConfirmTicket() {
     if (!user || !selectedTicket || confirming) return
@@ -109,9 +162,25 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
   }
 
   async function handleRevealReward() {
-    if (!user || !lottery) return
+    if (!user || !lottery || settleRef.current) return
+    settleRef.current = true
+    // 幸运数字本地就能算，刮开后立刻切到结算结果，不等网络返回
+    const previewHits = countLuckyHits(luckyNumbers)
+    const previewMultiplier = luckyMultiplier(previewHits)
+    setDisplayReward(0)
+    setOptimistic({
+      hits: previewHits,
+      multiplier: previewMultiplier,
+      rewardEnergy: LOTTERY_BASE_REWARD * previewMultiplier,
+    })
+    setCelebrate(true)
     try {
       const result = await settleLottery(user.id, lottery.id)
+      setOptimistic({
+        hits: result.hits,
+        multiplier: result.multiplier,
+        rewardEnergy: result.energyReward,
+      })
       await reload()
       await refreshProfile()
       notify(
@@ -120,6 +189,9 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
           : `奖励已结算，元气 +${result.energyReward}`,
       )
     } catch (err) {
+      settleRef.current = false
+      setOptimistic(null)
+      setCelebrate(false)
       notify(exploreErrorMessage(err))
       throw err
     }
@@ -296,22 +368,43 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
           </div>
 
           {settled ? (
-            <div className="mt-3 rounded-[22px] border border-[#efd6b3] bg-gradient-to-br from-[#fff7e8] to-[#fffdf8] p-4 shadow-[0_16px_30px_-26px_rgba(90,66,45,0.7)]">
-              <div className="flex items-center justify-between gap-2">
+            <div
+              className={`relative mt-3 overflow-hidden rounded-[22px] border border-[#efd6b3] bg-gradient-to-br from-[#fff7e8] to-[#fffdf8] p-4 shadow-[0_16px_30px_-26px_rgba(90,66,45,0.7)] ${
+                celebrate ? 'settle-celebrate' : ''
+              }`}
+            >
+              {celebrate && (
+                <div aria-hidden className="pointer-events-none absolute inset-0">
+                  {SETTLE_SPARKS.map((spark, index) => (
+                    <span
+                      key={index}
+                      className="settle-spark absolute text-[13px] text-[#f2a33f]"
+                      style={{
+                        left: spark.left,
+                        top: spark.top,
+                        '--dx': spark.dx,
+                        '--dy': spark.dy,
+                        '--delay': spark.delay,
+                      }}
+                    >
+                      ✦
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="relative flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-[#7a5a3a]">奖励区 · 幸运 7</p>
                 <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] text-ink-soft ring-1 ring-[#edd9bd]">
                   已结算
                 </span>
               </div>
 
-              <div className="mt-3 rounded-[16px] bg-white/70 px-3 py-3 ring-1 ring-[#f0e0ca]">
-                <LuckyNumbers
-                  numbers={lottery.lucky_numbers || []}
-                  highlight
-                />
+              <div className="relative mt-3 rounded-[16px] bg-white/70 px-3 py-3 ring-1 ring-[#f0e0ca]">
+                <LuckyNumbers numbers={luckyNumbers} highlight celebrate={celebrate} />
               </div>
 
-              <div className="mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-dashed border-[#e8d4b8] pt-3">
+              <div className="relative mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-dashed border-[#e8d4b8] pt-3">
                 <p className="text-xs leading-relaxed text-ink-soft">
                   {hits > 0 ? (
                     <>
@@ -322,12 +415,16 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
                     '本次未命中 7 或 17 · 奖励 ×1'
                   )}
                 </p>
-                <p className="font-energy text-2xl font-semibold leading-none text-[#d97720]">
-                  +{rewardEnergy}
+                <p
+                  className={`font-energy text-2xl font-semibold leading-none text-[#d97720] ${
+                    celebrate ? 'settle-pop' : ''
+                  }`}
+                >
+                  +{shownReward}
                   <span className="ml-1 text-xs font-normal text-ink-soft">元气</span>
                 </p>
               </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-ink-soft/85">
+              <p className="relative mt-2 text-[11px] leading-relaxed text-ink-soft/85">
                 基础奖励 {LOTTERY_BASE_REWARD} 元气，每出现一个 7 或 17 翻一倍。今日彩票机会已使用，明天再来。
               </p>
             </div>

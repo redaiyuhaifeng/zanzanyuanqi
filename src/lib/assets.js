@@ -46,3 +46,22 @@ export const backgroundUrl = (name) => artUrl('背景', name)
 export const backgroundCandidates = (name, exts = IMAGE_EXTS) =>
   exts.map((ext) => artUrl('背景', `${name}.${ext}`))
 export const iconUrl = (name) => artUrl('图标', name)
+
+// 预加载图片：命中缓存后弹窗里直接显示，不用等图片慢慢刷出来
+export function preloadImage(url) {
+  if (!url || typeof window === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(resolve).catch(resolve)
+      } else {
+        resolve()
+      }
+    }
+    img.onerror = resolve
+    img.src = url
+  })
+}

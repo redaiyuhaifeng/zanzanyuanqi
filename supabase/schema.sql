@@ -203,6 +203,7 @@ $$;
 
 -- ---------------------------------------------------------------
 -- 注册时自动创建 profile
+-- 测试账号 ceshizhanghao@qq.com 默认 9999 元气，其余与普通新账号一致（默认 0）
 -- ---------------------------------------------------------------
 create or replace function public.handle_new_user()
 returns trigger
@@ -211,13 +212,14 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, nickname)
+  insert into public.profiles (id, nickname, energy)
   values (
     new.id,
     coalesce(
       nullif(new.raw_user_meta_data ->> 'nickname', ''),
       split_part(coalesce(new.email, '同学'), '@', 1)
-    )
+    ),
+    case when lower(new.email) = 'ceshizhanghao@qq.com' then 9999 else 0 end
   )
   on conflict (id) do nothing;
   return new;
