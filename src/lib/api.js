@@ -317,7 +317,7 @@ export async function saveDayCheckin(userId, { day, type, label, note }) {
     .eq('id', userId)
   if (profileError) throw profileError
 
-  return { created: true, energyGained: 2, energy }
+  return { created: true, energyGained: CHECKIN_ENERGY, energy }
 }
 
 // ---------------- 开盒 ----------------

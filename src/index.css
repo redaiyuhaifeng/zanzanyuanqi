@@ -24,27 +24,28 @@
   --animate-glow: glow 3.6s ease-in-out infinite;
   --animate-sticker: sticker-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-fade: fade 0.26s ease-out both;
-  --animate-fly: fly 0.86s cubic-bezier(0.4, 0, 0.25, 1) forwards;
+  --animate-fly: fly 0.8s linear forwards;
   --animate-land: land 0.55s ease-out;
 
-  /* 元气 +2 从日历格子飞到顶部进度条：--fly-x / --fly-y 由组件按实测坐标写入 */
+  /* 元气 +1 从日历格子匀速直线飞到顶部「累计获得」数字：--fly-x / --fly-y 由组件按实测坐标写入 */
   @keyframes fly {
     0% {
       opacity: 0;
-      transform: translate(-50%, -50%) scale(0.55);
+      transform: translate(-50%, -50%) scale(0.9);
     }
-    18% {
+    10% {
       opacity: 1;
-      transform: translate(-50%, -72%) scale(1.18);
-    }
-    55% {
-      opacity: 1;
-      transform: translate(calc(-50% + var(--fly-x) * 0.55), calc(-50% + var(--fly-y) * 0.55 - 40px))
+      transform: translate(calc(-50% + var(--fly-x) * 0.1), calc(-50% + var(--fly-y) * 0.1))
         scale(1);
+    }
+    90% {
+      opacity: 1;
+      transform: translate(calc(-50% + var(--fly-x) * 0.9), calc(-50% + var(--fly-y) * 0.9))
+        scale(0.6);
     }
     100% {
       opacity: 0;
-      transform: translate(calc(-50% + var(--fly-x)), calc(-50% + var(--fly-y))) scale(0.45);
+      transform: translate(calc(-50% + var(--fly-x)), calc(-50% + var(--fly-y))) scale(0.55);
     }
   }
 

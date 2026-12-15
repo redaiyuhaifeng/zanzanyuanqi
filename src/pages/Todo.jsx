@@ -55,6 +55,7 @@ export default function Todo() {
 
   // 元气粒子的飞行参数与落地涟漪
   const energyRef = useRef(null)
+  const energyNumberRef = useRef(null)
   const timersRef = useRef([])
   const [flight, setFlight] = useState(null)
   const [energyPulse, setEnergyPulse] = useState(false)
@@ -120,32 +121,39 @@ export default function Todo() {
     return () => clearTimeout(timer)
   }, [flash])
 
-  // 从今天的格子飞出一个「+N」，落到顶部累计元气上
+  // 跳字匀速飞到「累计获得」的数字上，落地那一刻数字再加，保证同步
+  function settleEnergy(gain) {
+    setTotalEarned((prev) => prev + gain)
+    setEnergyPulse(true)
+    timersRef.current.push(setTimeout(() => setEnergyPulse(false), 650))
+  }
+
   function flyEnergy(gain = CHECKIN_ENERGY) {
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
-    if (reduceMotion) return
-
     const cell = document.querySelector(`[data-day="${todayKey}"]`)
-    const meter = energyRef.current
-    if (!cell || !meter) return
+    const target = energyNumberRef.current
+    if (reduceMotion || !cell || !target) {
+      settleEnergy(gain)
+      return
+    }
 
     const from = cell.getBoundingClientRect()
-    const to = meter.getBoundingClientRect()
+    const to = target.getBoundingClientRect()
     const startX = from.left + from.width / 2
     const startY = from.top + from.height / 2
+    const dx = to.left + to.width / 2 - startX
+    const dy = to.top + to.height / 2 - startY
+    const distance = Math.hypot(dx, dy)
+    const duration = Math.min(0.95, Math.max(0.55, distance / 1200))
 
-    setFlight({
-      id: Date.now(),
-      x: startX,
-      y: startY,
-      dx: to.left + 30 - startX,
-      dy: to.top + 34 - startY,
-      gain,
-    })
+    setFlight({ id: Date.now(), x: startX, y: startY, dx, dy, gain, duration })
+  }
 
-    timersRef.current.push(setTimeout(() => setEnergyPulse(true), 640))
-    timersRef.current.push(setTimeout(() => setEnergyPulse(false), 1200))
-    timersRef.current.push(setTimeout(() => setFlight(null), 900))
+  function handleFlightEnd() {
+    if (!flight) return
+    const gain = flight.gain
+    setFlight(null)
+    settleEnergy(gain)
   }
 
   async function handleCheckin({ type, label, note }) {
@@ -235,6 +243,7 @@ export default function Todo() {
               monthCount={monthCount}
               monthDays={monthDays}
               totalEarned={totalEarned}
+              numberRef={energyNumberRef}
             />
           </div>
         </div>
@@ -421,10 +430,12 @@ export default function Todo() {
         <span
           key={flight.id}
           aria-hidden
-          className="pointer-events-none fixed z-[60] animate-fly select-none text-2xl font-semibold text-sun drop-shadow-[0_2px_6px_rgba(245,158,66,0.35)]"
+          onAnimationEnd={handleFlightEnd}
+          className="pointer-events-none fixed z-[60] animate-fly select-none text-2xl font-semibold text-sun will-change-transform [text-shadow:0_2px_6px_rgba(245,158,66,0.35)]"
           style={{
             left: flight.x,
             top: flight.y,
+            animationDuration: `${flight.duration}s`,
             '--fly-x': `${flight.dx}px`,
             '--fly-y': `${flight.dy}px`,
           }}

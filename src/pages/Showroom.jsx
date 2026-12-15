@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ArtLightbox from '../components/ArtLightbox'
 import BadgeSlot from '../components/BadgeSlot'
 import FigureStage from '../components/FigureStage'
@@ -32,6 +32,8 @@ export default function Showroom() {
   const [shopOpen, setShopOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [flash, setFlash] = useState('')
+  const [progressVisible, setProgressVisible] = useState(false)
+  const progressTimerRef = useRef(null)
 
   const load = useCallback(async () => {
     const next = await listCollectionRecords()
@@ -49,6 +51,14 @@ export default function Showroom() {
     const timer = setTimeout(() => setFlash(''), 2600)
     return () => clearTimeout(timer)
   }, [flash])
+
+  useEffect(() => () => clearTimeout(progressTimerRef.current), [])
+
+  function revealProgress() {
+    setProgressVisible(true)
+    clearTimeout(progressTimerRef.current)
+    progressTimerRef.current = setTimeout(() => setProgressVisible(false), 3000)
+  }
 
   // 已获得 = collection_records 里出现过、且在展品清单里的 id
   const ownedCards = useMemo(() => {
@@ -95,7 +105,6 @@ export default function Showroom() {
   const level = Math.floor(totalPoints / LEVEL_POINTS) + 1
   const inLevel = totalPoints % LEVEL_POINTS
   const percent = Math.round((inLevel / LEVEL_POINTS) * 100)
-  const remaining = LEVEL_POINTS - inLevel
 
   return (
     <>
@@ -154,15 +163,25 @@ export default function Showroom() {
                 Lv.{level} {LEVEL_TITLE}
               </p>
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#e7d8c5]">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-sun to-[#f8b872] transition-[width] duration-500"
+            <button
+              type="button"
+              onClick={revealProgress}
+              aria-label="查看积分进度"
+              className="relative mt-2.5 block h-5 w-full cursor-pointer overflow-hidden rounded-full bg-[#e7d8c5] text-left"
+            >
+              <span
+                aria-hidden
+                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-sun to-[#f8b872] transition-[width] duration-500"
                 style={{ width: `${percent}%` }}
               />
-            </div>
-            <p className="mt-1.5 text-[11px] text-ink-soft">
-              已收 {totalPoints} 积分 · 再收 {remaining} 分升到 Lv.{level + 1}
-            </p>
+              <span
+                className={`absolute inset-0 grid place-items-center text-[10px] font-medium tabular-nums text-[#5a4235] [text-shadow:0_1px_0_rgba(255,255,255,0.6)] transition-opacity duration-200 ${
+                  progressVisible ? 'opacity-100' : 'opacity-0'
+                }`}
+              >
+                {inLevel}/{LEVEL_POINTS}
+              </span>
+            </button>
           </div>
         </header>
 

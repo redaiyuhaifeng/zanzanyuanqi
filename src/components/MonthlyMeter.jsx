@@ -2,7 +2,7 @@ import { CHECKIN_ENERGY, MONTH_CARD_MILESTONES } from '../lib/constants'
 
 // 月度打卡进度：满值是当月总天数，节点上标出天数，悬停看奖励。
 // 盲卡/盲袋只做视觉标识，实际发放留给后续迭代。
-export default function MonthlyMeter({ month = new Date().getMonth() + 1, monthCount = 0, monthDays = 31, totalEarned = 0 }) {
+export default function MonthlyMeter({ month = new Date().getMonth() + 1, monthCount = 0, monthDays = 31, totalEarned = 0, numberRef }) {
   const percent = Math.min(100, Math.round((monthCount / monthDays) * 100))
   // 2 月只有 28 天时，28 天既满勤又是盲卡节点，只留满勤，避免两个图标重叠
   const cardDays = MONTH_CARD_MILESTONES.filter((day) => day < monthDays)
@@ -17,7 +17,7 @@ export default function MonthlyMeter({ month = new Date().getMonth() + 1, monthC
       <div className="flex items-end justify-between gap-4">
         <div>
           <p className="text-xs text-ink-soft">累计获得</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums">
+          <p ref={numberRef} className="mt-1 text-2xl font-semibold tabular-nums">
             {totalEarned}
             <span className="ml-1 text-sm font-normal text-ink-soft">元气</span>
           </p>
