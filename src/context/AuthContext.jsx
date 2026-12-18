@@ -3,6 +3,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { ensureProfile, getProfile } from '../lib/api'
 import { clearCache } from '../lib/cache'
 import { PREVIEW_USER_ID, previewProfile } from '../lib/previewData'
+import { IS_PREVIEW_SNAPSHOT } from '../lib/preview'
 import { usePreview } from './PreviewContext'
 
 const AuthContext = createContext(null)
@@ -11,7 +12,7 @@ export function AuthProvider({ children }) {
   const { isPreview, enterPreview, exitPreview } = usePreview()
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
-  const [loading, setLoading] = useState(isSupabaseConfigured)
+  const [loading, setLoading] = useState(isSupabaseConfigured && !IS_PREVIEW_SNAPSHOT)
   const userIdRef = useRef(null)
 
   const previewUser = useMemo(
@@ -27,7 +28,7 @@ export function AuthProvider({ children }) {
   )
 
   useEffect(() => {
-    if (!supabase) return
+    if (!supabase || IS_PREVIEW_SNAPSHOT) return
 
     let mounted = true
     supabase.auth.getSession().then(({ data }) => {
@@ -53,6 +54,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
+    if (IS_PREVIEW_SNAPSHOT) return undefined
     if (!session?.user) {
       setProfile(null)
       return
@@ -113,7 +115,7 @@ export function AuthProvider({ children }) {
     user: session?.user ?? previewUser,
     profile: session?.user ? profile : previewDemoProfile,
     loading,
-    configured: isSupabaseConfigured,
+    configured: IS_PREVIEW_SNAPSHOT || isSupabaseConfigured,
     isPreview,
     enterPreview,
     exitPreview,

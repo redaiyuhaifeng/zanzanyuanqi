@@ -97,6 +97,7 @@
 | 60 | 自由生活画布作为独立模块接入主站：原型 `画布/index.html` 拆成 `src/canvas/` 引擎（`engine / storage / shell / state / data / render / events / drawer / menus / keyboard / bindings / linkage / constants / shared` + 作用域到 `#canvas-page` 的 `canvas.css`），新增受保护路由 `/canvas` 与导航「画布」；数据存 Supabase `canvas_nodes / canvas_edges / canvas_custom_types / user_canvas_view`（`supabase/canvas.sql`，4 表 RLS 按 `auth.uid() = user_id`，只授权 authenticated），400ms 防抖 + 卸载 flush；新账号空画布默认态并显示「双击空白或右键新建第一个节点」；旧 `yuanqi_canvas_v2` localStorage 不读不写；进入 `/canvas` 不触发 `warmUpApp()`，不影响主站模块 | ✅ 2026-12-18 已上线（远端四表已建，匿名访问返回 401 `42501`，RLS 正常） |
 | 61 | 登录页「先看看页面」只读预览模式：登录页按钮进入预览态（`sessionStorage` 键 `zanzan_preview_mode`，每标签页独立、关闭失效），未登录也可进入全部主站页面（含画布），导航显示「预览访客 / 退出预览」；预览数据由 `src/lib/previewData.js` 按当天日期动态生成（个人信息 / 待办 / 打卡 / 探索 / 收藏 2 张普通卡 + 1 徽章 + 1 手办 / 画布 6 节点 3 连线 1 自定义类型），不读写真实库；`src/lib/preview.js` + `src/context/PreviewContext.jsx` 双重拦截：数据层 `api.js` / `explore.js` 读写接口在预览态改走演示数据或直接 `blockPreviewAction()`，UI 层捕获阶段拦截所有按钮/输入/表单，仅 `[data-preview-allow]` 标记的只读浏览操作（导航、Tab、日期格、大图、详情、指南、退出预览等）放行；被拦截时弹「注册后可以体验完整功能哦」，可「去注册」（跳 `/login?mode=signup` 并退出预览）或「继续看看」；画布不创建 Supabase store，用 noop store + 演示数据挂载并盖只读覆盖层；进入/退出预览均清空主站内存缓存 | ✅ 2026-12-18 已上线（本地实测各页浏览与拦截、刷新保态、退出清态、零 Supabase 业务请求） |
 | 62 | 预览收藏页减负（测试反馈）：预览不提供全部藏品查看；`previewCollectionRecords` 从生成全部 22 卡 / 5 徽章 / 4 手办改为只生成 2 张普通品质卡牌（世界、太阳，同属好运占卜系列）+ 1 枚徽章（刷题达人）+ 1 个手办（夏日海滩），收藏展室计数、等级与统计随记录自动变为 2/22、1/5、1/4 与 Lv.1（82/100），减少渲染量、避免预览卡顿 | ✅ 2026-12-18 已上线 |
+| 63 | 预览冻结为固定快照（设计调整，减少后续工作量）：预览不再随主站版本更新同步，固定为 2026-12-18 当前版本的一套内容；`npm run build:preview-snapshot` 把当时预览独立构建为静态文件写入 `public/preview/`（`index.html` + `assets/preview-snapshot-*.js/css`，HashRouter 子路由 `#/goals` 等，`publicDir:false` 不复制美术），主站登录页「先看看页面」整页跳到 `${BASE_URL}preview/index.html`，不再在主站内进入实时预览；主站 `main.jsx` 启动时清掉旧预览标记；快照内 `AuthContext` 不初始化/不请求 Supabase、图片从主站根路径取（`previewSiteRoot`）；快照导航「退出预览」与弹窗「去注册 / 已有账号？去登录」清存储后整页回主站 `/login`；日常 `build` / `deploy:pages` 只原样复制 `public/preview/`，**后续主站任何更新都不会改变预览**，只有所有者明确要求更新预览快照时才手动重跑 `npm run build:preview-snapshot` | ✅ 2026-12-18 已上线（本地实测入口、快照内页面/拦截/去注册/退出预览/刷新保持、零 Supabase 请求） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -294,16 +295,18 @@ npm run preview
 元气/
 ├─ CONSTITUTION.md  PROJECT_STATE.md  README.md
 ├─ .env.example  .env.local（不入库）  .gitignore
-├─ index.html  vite.config.js  package.json
+├─ index.html  preview-snapshot.html（快照入口页）  vite.config.js  vite.snapshot.config.js（快照独立构建配置）  package.json
 ├─ public/_redirects
+├─ public/preview/  冻结的只读预览静态快照（index.html + assets/，不随主站更新，只有手动 build:preview-snapshot 才重写）
 ├─ public/美术/  卡面/<系列>/<卡名>.webp、徽章/<系列>/<徽章名>.webp、背景/（今日.jpg 是封面，打卡/待办/收藏/我的.jpg 是各页背景）、图标/（图片用中文文件名，放进去自动生效）
 ├─ scripts/deploy-pages.mjs  一键发布（npm run deploy:pages）
+├─ scripts/build-preview-snapshot.mjs  手动冻结/重建预览快照（npm run build:preview-snapshot，日常部署不会自动调用）
 ├─ supabase/schema.sql   全库结构与 RLS（可重复执行；待办接库后需重跑一次，含 task_steps）
 ├─ supabase/canvas.sql   画布四张表 + RLS + 授权（独立执行，可重复执行）
 ├─ supabase/functions/wbs-suggest/index.ts   AI 拆 WBS 云函数（Dashboard 里粘贴部署）
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
-   ├─ main.jsx  App.jsx  index.css
+   ├─ main.jsx  previewSnapshot.jsx（快照独立入口，HashRouter）  App.jsx  index.css
    ├─ components/ NavBar  MonthlyMeter  RoutineModal  RoutineRow  ProjectModal  ProjectCard  ProjectDetail  SettlementModal  ConfirmDialog  CardFace  BoxIcon  GachaModal  Toast  CheckinCalendar  CheckinModal  ShowroomCard  BadgeSlot  FigureStage（TaskCard / TaskRow / TaskDrawer / TaskNote / TaskDetail 已不再被引用，留着未删）
    ├─ context/AuthContext.jsx  PreviewContext.jsx（只读预览拦截与注册提示弹窗）
    ├─ data/cards.js  data/collection.js（收藏展室占位清单）

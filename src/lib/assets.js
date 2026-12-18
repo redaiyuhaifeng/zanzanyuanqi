@@ -6,8 +6,11 @@
 //   美术/图标/<名字>.png              界面图标
 // 支持 webp / png / jpg / jpeg，按顺序尝试，命中即用（扩展名请用小写）。
 
-// 本地是 '/'，GitHub Pages 是 '/zanzanyuanqi/'，统一走 BASE_URL 才不会部署后 404
-const BASE = import.meta.env.BASE_URL
+import { IS_PREVIEW_SNAPSHOT, previewSiteRoot } from './preview'
+
+// 本地是 '/'，GitHub Pages 是 '/zanzanyuanqi/'，统一走 BASE_URL 才不会部署后 404；
+// 独立预览快照固定部署在 /preview/ 下，图片仍从主站根路径取
+const BASE = IS_PREVIEW_SNAPSHOT ? previewSiteRoot() : import.meta.env.BASE_URL
 
 export const ART_DIR = '美术'
 

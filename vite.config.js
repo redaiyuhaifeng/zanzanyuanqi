@@ -56,6 +56,7 @@ function preloadPageArt() {
 
 export default defineConfig(({ mode }) => ({
   base: mode === 'pages' ? '/zanzanyuanqi/' : '/',
+  define: { __PREVIEW_SNAPSHOT__: 'false' },
   plugins: [
     react(),
     tailwindcss(),

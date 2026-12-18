@@ -4,8 +4,29 @@ const STORAGE_KEY = 'zanzan_preview_mode'
 
 export const PREVIEW_MESSAGE = '注册后可以体验完整功能哦'
 
+// 独立预览快照构建时为 true（见 vite.snapshot.config.js），主站构建恒为 false。
+// 快照固定为 2026-12-18 版本的页面与演示内容，不随主站后续版本更新。
+export const IS_PREVIEW_SNAPSHOT =
+  typeof __PREVIEW_SNAPSHOT__ !== 'undefined' && __PREVIEW_SNAPSHOT__
+
 let memoryActive = false
 let gateHandler = null
+
+// 快照挂在主站 /preview/index.html，按当前路径反推主站根路径
+export function previewSiteRoot() {
+  if (typeof window === 'undefined') return '/'
+  return window.location.pathname.replace(/\/preview(?:\/.*)?$/i, '/') || '/'
+}
+
+// 从预览快照退出到主站登录 / 注册页：只清存储、不触发预览态重渲染，
+// 避免受保护路由抢先跳到快照内的 /login
+export function leavePreviewToLogin(mode = 'signin') {
+  if (typeof window === 'undefined') return
+  setPreviewActive(false)
+  window.location.assign(
+    previewSiteRoot() + (mode === 'signup' ? 'login?mode=signup' : 'login'),
+  )
+}
 
 export function isPreviewActive() {
   try {

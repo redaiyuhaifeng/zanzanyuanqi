@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:pages": "vite build --mode pages",
+    "build:preview-snapshot": "node scripts/build-preview-snapshot.mjs",
     "deploy:pages": "node scripts/deploy-pages.mjs",
     "preview": "vite preview"
   },

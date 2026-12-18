@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { useLocation, useNavigate } from 'react-router-dom'
 import { clearCache } from '../lib/cache'
 import {
+  IS_PREVIEW_SNAPSHOT,
   isPreviewActive,
+  leavePreviewToLogin,
   registerPreviewGate,
   setPreviewActive,
 } from '../lib/preview'
@@ -95,6 +97,10 @@ export function PreviewProvider({ children }) {
 
   const goRegister = (mode) => {
     setGateOpen(false)
+    if (IS_PREVIEW_SNAPSHOT) {
+      leavePreviewToLogin(mode)
+      return
+    }
     navigate(mode === 'signin' ? '/login' : '/login?mode=signup', {
       replace: true,
       state: { exitPreview: true },

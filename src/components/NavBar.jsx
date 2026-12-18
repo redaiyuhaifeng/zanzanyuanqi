@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { IS_PREVIEW_SNAPSHOT, leavePreviewToLogin } from '../lib/preview'
 
 const items = [
   { to: '/', label: '今日', end: true },
@@ -83,6 +84,10 @@ export default function NavBar() {
             type="button"
             onClick={() => {
               if (isPreview) {
+                if (IS_PREVIEW_SNAPSHOT) {
+                  leavePreviewToLogin('signin')
+                  return
+                }
                 exitPreview()
                 return
               }

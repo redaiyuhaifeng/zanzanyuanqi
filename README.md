@@ -84,7 +84,8 @@ src/
 supabase/      建表与 RLS 脚本（在 Supabase SQL Editor 执行）
 ```
 
-> 登录页「先看看页面」进入只读预览：浏览全部页面与演示数据，所有写操作被拦截并提示注册，不读写 Supabase 业务数据。
+> 登录页「先看看页面」进入只读预览：浏览页面与演示数据，所有写操作被拦截并提示注册，不读写 Supabase 业务数据。
+> 预览固定为 2026-12-18 版本的独立静态快照（`public/preview/`），不随主站后续版本更新；日常 `npm run build` / `deploy:pages` 只原样复制，不会重建。只有明确要更新预览时才手动运行 `npm run build:preview-snapshot`。
 
 ## 进度
 

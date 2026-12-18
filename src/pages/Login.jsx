@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { IS_PREVIEW_SNAPSHOT } from '../lib/preview'
 
 const ERROR_TEXT = {
   'Invalid login credentials': '邮箱或密码不太对，再试一次？',
@@ -35,8 +36,13 @@ export default function Login() {
   }, [searchParams])
 
   function handlePreview() {
-    enterPreview()
-    navigate('/', { replace: true })
+    if (IS_PREVIEW_SNAPSHOT) {
+      enterPreview()
+      navigate('/', { replace: true })
+      return
+    }
+    // 主站只跳到冻结的预览快照，不再承载随版本变化的实时预览
+    window.location.assign(`${import.meta.env.BASE_URL}preview/index.html`)
   }
 
   async function handleSubmit(event) {
