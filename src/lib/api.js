@@ -1,17 +1,15 @@
 import { supabase } from './supabase'
 import { blockPreviewAction, isPreviewActive } from './preview'
 import * as previewData from './previewData'
-import { drawCard, drawShopItem } from './gacha'
+import { drawShopItem } from './gacha'
 import {
   BOX_TYPES,
   CHECKIN_ENERGY,
-  ENERGY_THRESHOLD,
   MONTH_CARD_MILESTONES,
   PROJECT_STEP_ENERGY,
   ROUTINE_ENERGY,
   ROUTINE_ENERGY_LIMIT,
 } from './constants'
-import { currentStreak, isoWeekKey, weekDoneCount } from './stats'
 import { collectionLevel, collectionPoints, LEVEL_REWARD_ENERGY, SHOP_GOODS } from '../data/collection'
 
 export async function getProfile(userId) {
@@ -229,7 +227,6 @@ export async function updateTaskStep(stepId, done) {
 // ---------------- 打卡 ----------------
 
 // 完成一个事件：写任务状态、打卡流水、元气流水、更新元气
-// 重事件不产生元气，返回 needsGacha 让页面立刻开盒
 export async function completeTask(userId, task) {
   if (isPreviewActive()) return blockPreviewAction()
   const now = new Date().toISOString()
@@ -250,7 +247,7 @@ export async function completeTask(userId, task) {
 
   if (checkinError) throw checkinError
 
-  const energyGained = task.type === 'heavy' ? 0 : task.energy_value || 0
+  const energyGained = task.energy_value || 0
   let energy = null
 
   if (energyGained > 0) {
@@ -272,7 +269,7 @@ export async function completeTask(userId, task) {
     if (profileError) throw profileError
   }
 
-  return { energy, energyGained, needsGacha: task.type === 'heavy' }
+  return { energy, energyGained }
 }
 
 // ---------------- 每日打卡（手账日历） ----------------
@@ -401,7 +398,7 @@ export async function syncMonthCheckinRewards(userId, month, monthCount) {
   return { granted: claimed.map((row) => row.kind), items: items ?? [] }
 }
 
-// ---------------- 开盒 ----------------
+// ---------------- 收藏 / 开盒记录 ----------------
 
 export async function listGachaRecords(limit = null) {
   if (isPreviewActive()) return previewData.previewGachaRecords()
@@ -479,85 +476,6 @@ async function recordCollectionItem(userId, { itemType, itemId, quality = 'norma
   const energyReward = await settleLevelReward(userId, totalPoints)
 
   return { points, isDuplicate, totalPoints, level, energyReward }
-}
-
-// 抽一张卡并入库；source: heavy / energy / ticket / project
-export async function openGacha(userId, source = 'energy', { forceRare = false } = {}) {
-  if (isPreviewActive()) return blockPreviewAction()
-  const [records, owned] = await Promise.all([
-    listGachaRecords(),
-    listCollectionRecords(),
-  ])
-  const ownedIds = records.map((record) => record.card_id)
-
-  const result = drawCard({
-    ownedIds,
-    openedCount: records.length,
-    forceRare,
-  })
-
-  const { error } = await supabase.from('gacha_records').insert({
-    user_id: userId,
-    card_id: result.card.id,
-    rarity: result.rarity,
-    source,
-  })
-  if (error) throw error
-
-  const collection = await recordCollectionItem(
-    userId,
-    {
-      itemType: 'card',
-      itemId: result.card.id,
-      quality: result.card.quality || 'normal',
-      source,
-    },
-    owned,
-  )
-
-  return { ...result, collection }
-}
-
-// 用 10 点元气兑换一次普通开盒
-export async function spendEnergyForGacha(userId) {
-  if (isPreviewActive()) return blockPreviewAction()
-  const profile = await getProfile(userId)
-  if (!profile) throw new Error('找不到个人信息')
-
-  if (profile.energy < ENERGY_THRESHOLD) {
-    throw new Error(`元气还差 ${ENERGY_THRESHOLD - profile.energy} 点`)
-  }
-
-  const { error: profileError } = await supabase
-    .from('profiles')
-    .update({ energy: profile.energy - ENERGY_THRESHOLD })
-    .eq('id', userId)
-  if (profileError) throw profileError
-
-  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
-    user_id: userId,
-    delta: -ENERGY_THRESHOLD,
-    reason: 'gacha',
-    note: '兑换一次普通开盒',
-  })
-  if (ledgerError) throw ledgerError
-
-  return openGacha(userId, 'energy')
-}
-
-// 消耗一张稀有券，必出稀有及以上
-export async function useRareTicket(userId) {
-  if (isPreviewActive()) return blockPreviewAction()
-  const profile = await getProfile(userId)
-  if (!profile || profile.rare_tickets < 1) throw new Error('还没有稀有券')
-
-  const { error } = await supabase
-    .from('profiles')
-    .update({ rare_tickets: profile.rare_tickets - 1 })
-    .eq('id', userId)
-  if (error) throw error
-
-  return openGacha(userId, 'ticket', { forceRare: true })
 }
 
 // ---------------- 店铺 ----------------
@@ -735,50 +653,6 @@ export async function listEnergyLedger() {
 
   if (error) throw error
   return data ?? []
-}
-
-// 里程碑奖励：连续打卡 ≥ 7 天，或本周完成 ≥ 5 件，每周最多领 1 张稀有券
-export async function claimMilestoneTicket(userId) {
-  if (isPreviewActive()) return blockPreviewAction()
-  const [profile, checkins, tasks] = await Promise.all([
-    getProfile(userId),
-    listCheckins(),
-    listTasks(),
-  ])
-
-  if (!profile) throw new Error('找不到个人信息')
-
-  const weekKey = isoWeekKey()
-  if (profile.last_ticket_week === weekKey) {
-    return { granted: false, message: '本周已经领过一张稀有券了，下周再来。' }
-  }
-
-  const streak = currentStreak(checkins)
-  const doneThisWeek = weekDoneCount(tasks)
-
-  if (streak < 7 && doneThisWeek < 5) {
-    return {
-      granted: false,
-      message: `连续打卡 ${streak}/7 天，或本周完成 ${doneThisWeek}/5 件，达成任一项就送券。`,
-    }
-  }
-
-  const { error } = await supabase
-    .from('profiles')
-    .update({
-      rare_tickets: (profile.rare_tickets ?? 0) + 1,
-      last_ticket_week: weekKey,
-    })
-    .eq('id', userId)
-
-  if (error) {
-    if (error.code === '42703') {
-      throw new Error('数据库还差一列：请在 Supabase SQL Editor 里运行 schema.sql 中的补列语句')
-    }
-    throw error
-  }
-
-  return { granted: true, message: '稀有券 +1，可以在图鉴页直接开盒。' }
 }
 
 // ---------------- 日常任务 ----------------

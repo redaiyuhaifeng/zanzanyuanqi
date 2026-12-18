@@ -101,6 +101,7 @@
 | 64 | 修复「本月连续签到奖励不发放」：新增 `syncMonthCheckinRewards`，按当月累计打卡天数到达 7 / 14 / 21 / 28 天各自动发一张盲卡、满当月天数发一个盲袋，直接写入 `shop_items`（我的 · 待拆）；新增 `checkin_month_rewards` 表（主键 `user_id + month + milestone`，RLS 仅本人）做去重，重复调用不会重复发；打卡保存成功后与打开打卡页时都会自动检查补发（老进度也会补到待拆），发完同步写待拆缓存并提示。改动：`src/lib/api.js`、`src/pages/Todo.jsx`、`supabase/schema.sql`（第 12 节）、`MonthlyMeter.jsx` 注释 | ✅ 2026-12-18 已上线（**所有者需在 Supabase 跑一次第四节 A2 的建表 SQL**，否则打卡页会提示奖励还差一张表） |
 | 65 | 交互全面提速（界面先响应、后台落库，失败回退并提示；同时把串行数据库请求改为并行、去掉操作后的整页强制刷新）：店铺购买点击即扣元气/提示/写入待拆缓存；打卡保存点击即关弹窗/填格子/飞元气并校准服务器元气；日常与项目子任务打勾即时勾上并本地联动父级、+1 元气即时显示；九宫格刮开即显示内容（不再等清膜动画与整页重载）、打勾即时切换、九格完成即时提示奖励；彩票任务打勾即时变化，刮奖结算本地先展示、后台等任务落库后再结算；待拆拆开数据查询/写入并行（约 8 轮→2 轮）、拆开动画 860/200ms→540/150ms、拆完不再等整页刷新。新增 `AuthContext.patchProfile` 本地更新资料；打卡/待办/探索/我的均加了「本地刚改过则忽略旧刷新结果」保护。改动：`AuthContext.jsx`、`api.js`、`explore.js`、`Todo.jsx`、`Goals.jsx`、`Explore.jsx`、`ExploreGridPanel.jsx`、`ExploreLotteryPanel.jsx`、`ScratchSurface.jsx`、`ShopModal.jsx`、`UnopenedPanel.jsx`、`UnboxAnimation.jsx`、`Stats.jsx`、`index.css` | ✅ 2026-12-18 已上线（本地构建通过、静态检查无报错） |
 | 66 | 修复项目结算奖励流程不统一：原来 `settleProject` 结项后直接调用旧的 `openGacha` 抽卡并立刻进收藏（页面弹旧的开盒动画 `GachaModal`），跳过「我的 · 待拆」。现在改为结项后只往 `shop_items` 写入一条 `kind = 项目 box_type`（card/bag/box）、`status = unopened` 的待拆物品，不再直接抽取；`Goals` 去掉结算后的开盒弹窗，改为提示「结算完成！盲卡/盲袋/盲盒已放入我的 · 待拆」并追加待拆缓存；同步改文案：结算弹窗「结算后盲卡放入「我的 · 待拆」」、新建项目奖励预告「完成并提交结算手账，放进「我的 · 待拆」」、项目页说明「子任务全部勾完后，要交一份结算手账才能结算，奖励会放进「我的 · 待拆」」。改动：`src/lib/api.js`、`src/pages/Goals.jsx`、`src/components/SettlementModal.jsx`、`src/components/ProjectModal.jsx` | ✅ 2026-12-18 已上线（本地构建通过，无诊断；gh-pages dd39489） |
+| 67 | 按所有者确认清理旧流程残留：①使用指南「我的项目」规则改为「……提交结算手账即结项，对应的盲卡/盲袋/盲盒放入「我的 · 待拆」」；②稀有券整套下线（删除 `api.js` 的 `claimMilestoneTicket`、`useRareTicket` 及相关导入）；③清理旧重事件开盒代码：删除 `api.js` 的 `openGacha`、`spendEnergyForGacha`，`completeTask` 去掉重事件分支/`needsGacha`，删除 `constants.js` 的 `ENERGY_THRESHOLD`、`PITY_EVERY`、`RARITY_WEIGHTS`、`TASK_TYPES`/`TYPE_MAP`/`getType`，`gacha.js` 只保留拆盲卡/盲袋/盲盒的 `drawShopItem`（删除 `pickRarity`/`drawCard`/`drawsUntilPity`）；④删除 `components/GachaModal.jsx`；⑤删除 `components/TaskCard.jsx`、`TaskRow.jsx`、`TaskDrawer.jsx`、`TaskNote.jsx`、`TaskDetail.jsx`；⑥打卡页日历去掉了旧 tasks/本地看板的查询，小圆点改为按「日常完成记录（routine_logs）」标日期，`preload.js` 不再预热 tasks，`board.js` 只保留 `dueLabel`/`isOverdue`；⑦只读预览（`public/preview/`、`previewData.js`）按所有者要求维持现状不改 | 🔄 2026-12-18 本地已改完（构建通过，无诊断；`deploy:pages` 推送 GitHub 两次遇到网络 schannel 中断，尚未上线，需再跑一次 `npm run deploy:pages`） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -347,10 +348,10 @@ npm run preview
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  previewSnapshot.jsx（快照独立入口，HashRouter）  App.jsx  index.css
-   ├─ components/ NavBar  MonthlyMeter  RoutineModal  RoutineRow  ProjectModal  ProjectCard  ProjectDetail  SettlementModal  ConfirmDialog  CardFace  BoxIcon  Toast  CheckinCalendar  CheckinModal  ShowroomCard  BadgeSlot  FigureStage（TaskCard / TaskRow / TaskDrawer / TaskNote / TaskDetail / GachaModal 已不再被引用，留着未删）
+   ├─ components/ NavBar  MonthlyMeter  RoutineModal  RoutineRow  ProjectModal  ProjectCard  ProjectDetail  SettlementModal  ConfirmDialog  CardFace  BoxIcon  Toast  CheckinCalendar  CheckinModal  ShowroomCard  BadgeSlot  FigureStage（GachaModal / TaskCard / TaskRow / TaskDrawer / TaskNote / TaskDetail 已于 2026-12-18 删除）
    ├─ context/AuthContext.jsx  PreviewContext.jsx（只读预览拦截与注册提示弹窗）
    ├─ data/cards.js  data/collection.js（收藏展室占位清单）
-   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  dates.js  image.js  wbs.js  board.js（board.js 仅旧待办遗留）  preview.js（预览态存储与 gate）  previewData.js（只读演示数据）
+   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  dates.js  image.js  wbs.js  board.js（仅剩 dueLabel / isOverdue 日期展示工具）  preview.js（预览态存储与 gate）  previewData.js（只读演示数据）
    ├─ canvas/ shared constants state linkage render data drawer events menus keyboard bindings engine storage shell（画布引擎，仅访问画布自己的表）+ canvas.css
    └─ pages/ Login  Today（封面）  Todo（打卡 + 旧待办列表）  Goals（待办）  Showroom（收藏）  Explore（探索）  Canvas（画布）  Stats
 ```

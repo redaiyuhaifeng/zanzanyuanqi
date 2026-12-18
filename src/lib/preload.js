@@ -9,7 +9,6 @@ import {
   listRoutineLogs,
   listRoutines,
   listShopItems,
-  listTasks,
 } from './api'
 import { loadExploreState } from './explore'
 import { toKey } from './checkin'
@@ -98,7 +97,6 @@ function isLiteConnection() {
 
 function warmUpData() {
   const jobs = [
-    [CACHE_KEYS.tasks, listTasks],
     [CACHE_KEYS.routines, listRoutines],
     [CACHE_KEYS.routineLogs, listRoutineLogs],
     [CACHE_KEYS.projects, listProjects],

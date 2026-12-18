@@ -11,14 +11,12 @@ import {
   listProjects,
   listRoutineLogs,
   listRoutines,
-  listTasks,
   saveDayCheckin,
   syncMonthCheckinRewards,
 } from '../lib/api'
 import { CHECKIN_ENERGY } from '../lib/constants'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
 import { backgroundUrl } from '../lib/assets'
-import { BOARD_EXTRAS_KEY, BOARD_TASKS_KEY, dueDays, readStored } from '../lib/board'
 import {
   CACHE_KEYS,
   hasCache,
@@ -52,13 +50,11 @@ const dayLabel = (key) =>
 
 export default function Todo() {
   const { user, patchProfile } = useAuth()
-  const [tasks, setTasks] = useState(() => peekCache(CACHE_KEYS.tasks) ?? [])
   const [routines, setRoutines] = useState(() => peekCache(CACHE_KEYS.routines) ?? [])
   const [logs, setLogs] = useState(() => peekCache(CACHE_KEYS.routineLogs) ?? [])
   const [projects, setProjects] = useState(() => peekCache(CACHE_KEYS.projects) ?? [])
   const [loading, setLoading] = useState(
     () =>
-      !hasCache(CACHE_KEYS.tasks) ||
       !hasCache(CACHE_KEYS.routines) ||
       !hasCache(CACHE_KEYS.routineLogs) ||
       !hasCache(CACHE_KEYS.projects),
@@ -78,8 +74,7 @@ export default function Todo() {
     earnedFromLedger(peekCache(CACHE_KEYS.energyLedger) ?? []),
   )
   const hydratedRef = useRef(
-    hasCache(CACHE_KEYS.tasks) &&
-      hasCache(CACHE_KEYS.routines) &&
+    hasCache(CACHE_KEYS.routines) &&
       hasCache(CACHE_KEYS.routineLogs) &&
       hasCache(CACHE_KEYS.projects),
   )
@@ -173,13 +168,11 @@ export default function Todo() {
         // 累计数字拿不到不影响打卡主流程，保持上一次的值即可
       })
 
-    const [nextTasks, nextRoutines, nextLogs, nextProjects] = await Promise.all([
-      refreshCache(CACHE_KEYS.tasks, listTasks),
+    const [nextRoutines, nextLogs, nextProjects] = await Promise.all([
       refreshCache(CACHE_KEYS.routines, listRoutines),
       refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
       refreshCache(CACHE_KEYS.projects, listProjects),
     ])
-    setTasks(nextTasks)
     setRoutines(nextRoutines)
     setLogs(nextLogs)
     setProjects(nextProjects)
@@ -386,13 +379,11 @@ export default function Todo() {
   )
   const activeProjects = projects.filter((project) => project.status === 'active')
 
-  // 待办页把任务指派到某天后，日历上给那一天标一个小圆点
-  const taskDays = useMemo(() => {
-    const extras = readStored(BOARD_EXTRAS_KEY, {})
-    const local = readStored(BOARD_TASKS_KEY, [])
-    const all = [...(Array.isArray(local) ? local : []), ...tasks]
-    return dueDays(all, extras && typeof extras === 'object' ? extras : {})
-  }, [tasks])
+  // 日常完成记录落在哪天，日历上就给那一天标一个小圆点
+  const taskDays = useMemo(
+    () => [...new Set(logs.map((log) => log.day).filter(Boolean))],
+    [logs],
+  )
 
   const isTodaySelected = selectedKey === todayKey
   const selectedInfo = checkins[selectedKey]

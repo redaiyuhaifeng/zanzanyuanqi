@@ -83,7 +83,7 @@ export default function CheckinCalendar({
                     data-preview-allow
                     disabled={!clickable}
                     onClick={clickable ? () => onSelect?.(key) : undefined}
-                    aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${checkinName(info)}` : ''}${taskDaySet.has(key) ? '，有指派待办' : ''}`}
+                    aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${checkinName(info)}` : ''}${taskDaySet.has(key) ? '，有日常完成记录' : ''}`}
                     aria-current={isSelected ? 'true' : undefined}
                     data-day={key}
                     style={{ transform: `rotate(${tiltOf(date.getDate())}deg)` }}
