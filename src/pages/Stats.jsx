@@ -500,6 +500,7 @@ export default function Stats() {
 
       <button
         type="button"
+        data-preview-allow
         onClick={() => setGuideOpen(true)}
         aria-label="打开使用指南"
         className="group fixed bottom-6 right-5 z-40 flex items-center gap-2 rounded-full border border-white/80 bg-[#fffdf7]/95 px-4 py-2.5 text-sm font-medium text-ink shadow-[0_16px_30px_-16px_rgba(90,66,45,0.75),0_2px_0_#f0e3d6] backdrop-blur-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-white active:translate-y-0 sm:right-7"

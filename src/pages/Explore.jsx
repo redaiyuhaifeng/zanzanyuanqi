@@ -96,6 +96,7 @@ function Postcard({
     <div className={`${tilt} transition-transform duration-200`}>
       <button
         type="button"
+        data-preview-allow
         onClick={onClick}
         aria-pressed={active}
         className={`group relative w-full overflow-hidden rounded-[18px] border bg-gradient-to-br from-[#fffefb] to-[#fff9f0] p-5 text-left shadow-[0_18px_30px_-22px_rgba(90,66,45,0.75)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_22px_34px_-22px_rgba(90,66,45,0.85)] ${

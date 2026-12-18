@@ -1,6 +1,6 @@
 # 攒攒元气 · 项目状态
 
-最后更新：2026-12-14
+最后更新：2026-12-18
 
 > 新对话接手请先读本文件末尾的「八、接手须知」，再继续。
 
@@ -94,6 +94,8 @@
 | 57 | 修放大弹窗的白色斑块：斜向反光条原来单独套 `mask-size: contain`，遮罩按它自己的超宽矩形计算，反光就飘到画面外侧——卡牌是一块白色虚化矩形、徽章被圆形遮罩裁成一个白色圆形，进出图时左右换位。改为把「跟鼠标走的光斑 + 斜向反光」一起装进一个与图片等大的遮罩容器（`mask-size: 100% 100%` + `overflow-hidden`），两层光一律只落在画面本身；倾斜与高光效果不变 | ✅ 2026-12-14 已上线 |
 | 58 | 卡名「占卜师」改「魔术师」（所有者把画稿另存为 `魔术师.webp`），`cards.js` 名字同步，`id` 不变；徽章放大后的倾斜重做为「圆牌感」：幅度 7° → 16°、`translateZ(26px)` 抬到画面前方、投影按鼠标偏离量反向平移（新增 `--shift-x/--shift-y`）、圆盘里叠一层左上受光 + 边缘压暗、过渡 200ms → 100ms；卡面放大维持原样 | ✅ 2026-12-14 已上线 |
 | 59 | 手办伪 3D（所有者按成本选方案 C）：用所有者给的三视图，抠掉白底+地面阴影，三张裁到**同一画布 293×537、同一脚底基线、上半身重心对齐**，输出 `public/美术/手办/元气假日系列/海岛/{正面,侧面,背面}.webp`（29/26/24KB）；新增 `components/FigureSpin.jsx`：拖动 ↔ 角度（1.1°/px），按 120° 一档在两张图之间交叉淡入（最后 30° 才渐隐），松手按速度惯性衰减后**吸附到最近的档位**，双击回正面，←/→ 每次一档；固定地面投影不跟转；手办缩略图换成正面图并可点开，其余 4 款仍是虚线占位 | ✅ 2026-12-14 已上线 |
+| 60 | 自由生活画布作为独立模块接入主站：原型 `画布/index.html` 拆成 `src/canvas/` 引擎（`engine / storage / shell / state / data / render / events / drawer / menus / keyboard / bindings / linkage / constants / shared` + 作用域到 `#canvas-page` 的 `canvas.css`），新增受保护路由 `/canvas` 与导航「画布」；数据存 Supabase `canvas_nodes / canvas_edges / canvas_custom_types / user_canvas_view`（`supabase/canvas.sql`，4 表 RLS 按 `auth.uid() = user_id`，只授权 authenticated），400ms 防抖 + 卸载 flush；新账号空画布默认态并显示「双击空白或右键新建第一个节点」；旧 `yuanqi_canvas_v2` localStorage 不读不写；进入 `/canvas` 不触发 `warmUpApp()`，不影响主站模块 | ✅ 2026-12-18 已上线（远端四表已建，匿名访问返回 401 `42501`，RLS 正常） |
+| 61 | 登录页「先看看页面」只读预览模式：登录页按钮进入预览态（`sessionStorage` 键 `zanzan_preview_mode`，每标签页独立、关闭失效），未登录也可进入全部主站页面（含画布），导航显示「预览访客 / 退出预览」；预览数据由 `src/lib/previewData.js` 按当天日期动态生成（个人信息 / 待办 / 打卡 / 探索 / 收藏 22 卡 5 徽章 4 手办 / 画布 6 节点 3 连线 1 自定义类型），不读写真实库；`src/lib/preview.js` + `src/context/PreviewContext.jsx` 双重拦截：数据层 `api.js` / `explore.js` 读写接口在预览态改走演示数据或直接 `blockPreviewAction()`，UI 层捕获阶段拦截所有按钮/输入/表单，仅 `[data-preview-allow]` 标记的只读浏览操作（导航、Tab、日期格、大图、详情、指南、退出预览等）放行；被拦截时弹「注册后可以体验完整功能哦」，可「去注册」（跳 `/login?mode=signup` 并退出预览）或「继续看看」；画布不创建 Supabase store，用 noop store + 演示数据挂载并盖只读覆盖层；进入/退出预览均清空主站内存缓存 | ✅ 2026-12-18 已上线（本地实测各页浏览与拦截、刷新保态、退出清态、零 Supabase 业务请求） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -185,6 +187,7 @@ npm run preview
 
 | 优先级 | 事项 | 现状 / 下一步 |
 | --- | --- | --- |
+| ✅ | ~~**画布建表 SQL**~~ | 2026-12-18 完成：所有者已在 Supabase 执行 `supabase/canvas.sql`，远端 `canvas_nodes / canvas_edges / canvas_custom_types / user_canvas_view` 四表与 RLS 正常（匿名访问 401 `42501`），画布随本轮预览模式一起上线 |
 | 高 | **收藏：里程碑宝箱** | 本步未做。在每个展室底部加「集齐 N 款解锁…」宝箱，未达成灰色、达成后发光可领；奖励内容（限定徽章 / 专属小屋背景）需所有者先定清单 |
 | 高 | **收藏：徽章与手办的真实数据** | 目前徽章 8 个、手办 5 款都是 `src/data/collection.js` 里的占位，靠页面右上角「预览已获得」临时开关看已获得效果；需要所有者定「怎么获得徽章/手办」后建表或映射到 `gacha_records`，接好后删掉这个开关 |
 | 中 | **收藏：展品手账浮层** | 本步未做。点展品弹出「获得时间 / 来自哪个项目奖励 / 专属文案」，需要先有数据来源（卡牌可从 `gacha_records.created_at` 与 `source` 取） |
@@ -295,15 +298,17 @@ npm run preview
 ├─ public/美术/  卡面/<系列>/<卡名>.webp、徽章/<系列>/<徽章名>.webp、背景/（今日.jpg 是封面，打卡/待办/收藏/我的.jpg 是各页背景）、图标/（图片用中文文件名，放进去自动生效）
 ├─ scripts/deploy-pages.mjs  一键发布（npm run deploy:pages）
 ├─ supabase/schema.sql   全库结构与 RLS（可重复执行；待办接库后需重跑一次，含 task_steps）
+├─ supabase/canvas.sql   画布四张表 + RLS + 授权（独立执行，可重复执行）
 ├─ supabase/functions/wbs-suggest/index.ts   AI 拆 WBS 云函数（Dashboard 里粘贴部署）
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）
 └─ src/
    ├─ main.jsx  App.jsx  index.css
    ├─ components/ NavBar  MonthlyMeter  RoutineModal  RoutineRow  ProjectModal  ProjectCard  ProjectDetail  SettlementModal  ConfirmDialog  CardFace  BoxIcon  GachaModal  Toast  CheckinCalendar  CheckinModal  ShowroomCard  BadgeSlot  FigureStage（TaskCard / TaskRow / TaskDrawer / TaskNote / TaskDetail 已不再被引用，留着未删）
-   ├─ context/AuthContext.jsx
+   ├─ context/AuthContext.jsx  PreviewContext.jsx（只读预览拦截与注册提示弹窗）
    ├─ data/cards.js  data/collection.js（收藏展室占位清单）
-   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  dates.js  image.js  wbs.js  board.js（board.js 仅旧待办遗留）
-   └─ pages/ Login  Today（封面）  Todo（打卡 + 旧待办列表）  Goals（待办：今日待办 / 日常事务 / 我的项目）  Showroom（收藏：三大展室）  Stats
+   ├─ lib/ supabase.js  api.js  assets.js  constants.js  gacha.js  stats.js  checkin.js  dates.js  image.js  wbs.js  board.js（board.js 仅旧待办遗留）  preview.js（预览态存储与 gate）  previewData.js（只读演示数据）
+   ├─ canvas/ shared constants state linkage render data drawer events menus keyboard bindings engine storage shell（画布引擎，仅访问画布自己的表）+ canvas.css
+   └─ pages/ Login  Today（封面）  Todo（打卡 + 旧待办列表）  Goals（待办）  Showroom（收藏）  Explore（探索）  Canvas（画布）  Stats
 ```
 
 ---

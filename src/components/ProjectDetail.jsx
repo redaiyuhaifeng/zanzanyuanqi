@@ -153,6 +153,7 @@ export default function ProjectDetail({
           </div>
           <button
             type="button"
+            data-preview-allow
             onClick={onClose}
             aria-label="关闭"
             className="shrink-0 rounded-full px-3 py-1.5 text-base text-ink-soft transition hover:bg-cream hover:text-ink"

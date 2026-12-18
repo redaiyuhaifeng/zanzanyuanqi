@@ -80,6 +80,7 @@ export default function CheckinCalendar({
                 <div key={key} className="group relative aspect-[1/0.88] min-w-0">
                   <button
                     type="button"
+                    data-preview-allow
                     disabled={!clickable}
                     onClick={clickable ? () => onSelect?.(key) : undefined}
                     aria-label={`${month + 1} 月 ${date.getDate()} 日${info ? `已打卡：${checkinName(info)}` : ''}${taskDaySet.has(key) ? '，有指派待办' : ''}`}

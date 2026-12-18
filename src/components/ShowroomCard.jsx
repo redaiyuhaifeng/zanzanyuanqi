@@ -43,6 +43,7 @@ export default function ShowroomCard({ card, owned, onOpen }) {
         {owned ? (
           <button
             type="button"
+            data-preview-allow
             ref={cardRef}
             onClick={() =>
               onOpen?.({ kind: 'card', name: card.name, src: candidates[tryIndex] })

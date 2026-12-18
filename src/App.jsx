@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import NavBar from './components/NavBar'
 import { useAuth } from './context/AuthContext'
+import { usePreview } from './context/PreviewContext'
 import { warmUpApp } from './lib/preload'
 import Login from './pages/Login'
 import Today from './pages/Today'
@@ -10,6 +11,7 @@ import Goals from './pages/Goals'
 import Showroom from './pages/Showroom'
 import Explore from './pages/Explore'
 import Stats from './pages/Stats'
+import Canvas from './pages/Canvas'
 
 function Splash() {
   return (
@@ -26,8 +28,10 @@ function Splash() {
 
 function ProtectedLayout() {
   const { session, loading } = useAuth()
+  const { isPreview } = usePreview()
   const { pathname } = useLocation()
   const warmedUserRef = useRef(null)
+  const isCanvas = pathname === '/canvas'
 
   // 登录后提前预加载背景、收藏资源与各模块数据，切页时直接命中缓存
   useEffect(() => {
@@ -36,23 +40,26 @@ function ProtectedLayout() {
       warmedUserRef.current = null
       return
     }
+    // 画布是独立模块，进入画布不触发待办 / 日历等主站数据加载
+    if (isCanvas) return
     if (warmedUserRef.current === session.user.id) return
     warmedUserRef.current = session.user.id
     warmUpApp()
-  }, [loading, session])
+  }, [loading, session, isCanvas])
 
   if (loading) return <Splash />
-  if (!session) return <Navigate to="/login" replace />
+  if (!session && !isPreview) return <Navigate to="/login" replace />
 
   // 封面页铺满整屏，不套统一的内边距容器，避免出现多余边框
   const bare = pathname === '/'
   // 探索页手账本需要更宽的画布
   const wide = pathname.startsWith('/explore')
+  const fullBleed = bare || isCanvas
 
   return (
     <>
       <NavBar />
-      {bare ? (
+      {fullBleed ? (
         <main className="w-full">
           <Outlet />
         </main>
@@ -121,6 +128,7 @@ export default function App() {
           <Route path="/goals" element={<Goals />} />
           <Route path="/collection" element={<Showroom />} />
           <Route path="/explore" element={<Explore />} />
+          <Route path="/canvas" element={<Canvas />} />
           <Route path="/stats" element={<Stats />} />
         </Route>
 

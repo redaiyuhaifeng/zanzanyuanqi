@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>元气看板 · 自由生活画布</title>
+<!--
+  项目名：元气看板 · 自由生活画布（独立原型）
+  版本：v0.6（自定义节点 / 左侧属性抽屉 / 连线语义 / 多模式整理 / 撤销防误删，2026-12）
+  主要功能：
+    - 无侧边栏全屏画布：左上极简标题、右上悬浮工具条、左下缩放控制、? 操作提示
+    - 无限平移 / 滚轮缩放的生活画布，节点类型：项目、日常、愿望、便签、自定义
+    - 自定义节点类型：新建类型菜单底部「＋ 自定义类型」，可选名称 / 颜色 / 图标，最多记住 8 种，支持右键重命名 / 删除
+    - 左侧属性抽屉（320px）：单击节点打开只读摘要，点击字段或「编辑」即时写回；双击卡片标题仍只改标题
+    - 连线语义：悬停显示中点控制点；左键点击切断（可撤销）；右键设置关系（推进 / 支撑 / 影响 / 参考 / 清除定义）
+    - 一键整理（按类型 / 按状态 / 按连接关系 / 按创建时间）；重置画布需二次确认
+    - 选中节点按 Delete / Backspace 删除（可撤销）；复制 / 粘贴 / 删除节点右键菜单；清空连线；重置视图
+    - 状态实时写入 localStorage（key: yuanqi_canvas_v2）
+  边界：不接后端 / 不接 Supabase / 不接登录 / 不涉及元气与盲盒 / 本阶段不做 JSON 导入导出
+  结构分段：① 样式 ② HTML 结构 ③ 状态模型 ④ 渲染函数 ⑤ 交互事件 ⑥ 初始化
+-->
+<style>
+/* ==================== ① 样式 ==================== */
+:root {
+  --paper: #f6efe4;
+  --card: #fff;
+  --ink: #4a3f35;
+  --ink-soft: #8b7b6b;
+  --line: #e6d9c6;
+  --brown: #b98f5d;
+  --orange: #f08a3c;
+  --green: #6faa7f;
+  --purple: #8e6fd8;
+  --note: #fff9e8;
+  --khaki: #c9a66b;
+  --blue: #4a90e2;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  position: relative;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.hud { cursor: default; }
+
+/* ---------- 左上角标题 ---------- */
+#brand {
+  position: absolute;
+  left: 18px;
+  top: 16px;
+  z-index: 6;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 252, 246, .86);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 10px rgba(120, 90, 50, .10);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--ink);
+  pointer-events: none;
+  user-select: none;
+}
+
+#brand, #zoomBar { transition: left .18s ease, opacity .18s ease; }
+#app.drawer-open #brand { opacity: 0; }
+#app.drawer-open #zoomBar { left: 338px; }
+
+/* ---------- 右上悬浮工具条 ---------- */
+#topBar {
+  position: absolute;
+  right: 18px;
+  top: 16px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 999px;
+  background: rgba(255, 252, 246, .9);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(120, 90, 50, .12);
+}
+
+#topBar button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+
+#topBar button:hover { background: #fff3e2; border-color: #f0d9bd; }
+#topBar button.danger:hover { background: #fdeeea; border-color: #f2cdc2; color: #b5523a; }
+
+/* ---------- 左下缩放控制 ---------- */
+#zoomBar {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 999px;
+  background: rgba(255, 252, 246, .9);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(120, 90, 50, .12);
+}
+
+#zoomBar button {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#zoomBar button:hover { background: #fff3e2; border-color: #f0d9bd; }
+
+#zoomLabel {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-soft);
+  user-select: none;
+}
+
+.btn-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: 1px;
+  flex: none;
+}
+
+/* ---------- 全屏画布 ---------- */
+#canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--paper);
+  background-image: radial-gradient(rgba(185, 143, 93, .22) 1.1px, transparent 1.1px);
+  background-size: 24px 24px;
+  cursor: grab;
+  user-select: none;
+}
+
+#canvas.is-panning { cursor: grabbing; }
+#canvas.is-linking { cursor: crosshair; }
+
+#world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* 世界层：连线(1) < 节点(2) < 临时线(3) */
+#edges { z-index: 1; }
+#edgeBtns { z-index: 1; }
+#nodes { z-index: 2; }
+#tempLayer { z-index: 3; }
+
+#edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+#edges .edge-line {
+  fill: none;
+  stroke: var(--brown);
+  stroke-width: 2;
+  stroke-dasharray: 7 5;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  cursor: pointer;
+  transition: stroke-width .12s;
+}
+
+#edges .edge-line.rel-advance { stroke: #e07a2e; stroke-dasharray: none; }
+#edges .edge-line.rel-support { stroke: #4f8a60; stroke-dasharray: 12 4; }
+#edges .edge-line.rel-influence { stroke: #8e6fd8; stroke-dasharray: 2 5; }
+#edges .edge-line.rel-reference { stroke: #9a8a78; stroke-dasharray: 7 5; }
+
+#edges .edge-line.is-hover {
+  stroke-width: 3.5;
+  filter: drop-shadow(0 0 4px rgba(224, 122, 46, .55)) brightness(1.08);
+}
+
+#edges .edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+#tempLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+#tempLine {
+  fill: none;
+  stroke: var(--brown);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+}
+
+#tempDot {
+  fill: #fff;
+  stroke: var(--brown);
+  stroke-width: 2;
+}
+
+#edgeBtns, #nodes {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* 连线中点控制点（默认隐藏，悬停连线时出现） */
+.edge-ctl {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--brown);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--brown);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(.8);
+  transition: opacity .12s, transform .12s, background .15s, color .15s;
+  box-shadow: 0 2px 6px rgba(120, 90, 50, .18);
+}
+
+.edge-ctl.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+.edge-ctl:hover {
+  background: var(--brown);
+  color: #fff;
+}
+
+/* 连线关系标签胶囊 */
+.edge-label {
+  position: absolute;
+  transform: translate(-50%, 0);
+  display: none;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .95);
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(120, 90, 50, .12);
+  pointer-events: none;
+  user-select: none;
+}
+
+.edge-label.rel-advance { color: #b85f1c; border-color: #f0c9a4; background: #fff4e8; }
+.edge-label.rel-support { color: #3f7a52; border-color: #b9d9c2; background: #eef8f1; }
+.edge-label.rel-influence { color: #6b4fc0; border-color: #cdbdf0; background: #f3effc; }
+.edge-label.rel-reference { color: #7a6a58; border-color: var(--line); background: #faf6ee; }
+
+/* ---------- 节点卡片 ---------- */
+.node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 220px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 4px 14px rgba(120, 90, 50, .16);
+  cursor: grab;
+  user-select: none;
+  transition: box-shadow .15s, border-color .15s;
+}
+
+.node:hover { box-shadow: 0 6px 18px rgba(120, 90, 50, .22); }
+.node.is-dragging { cursor: grabbing; box-shadow: 0 12px 28px rgba(120, 90, 50, .28); z-index: 5; }
+.node.is-selected { border-color: var(--orange); }
+.node.is-drop-target { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(74, 144, 226, .18), 0 6px 18px rgba(120, 90, 50, .2); }
+
+.node-bar {
+  height: 6px;
+  border-radius: 10px 10px 0 0;
+  background: var(--brown);
+}
+
+.node-project .node-bar { background: var(--orange); }
+.node-routine .node-bar { background: var(--green); }
+.node-wish .node-bar { background: var(--purple); }
+.node-note .node-bar { background: var(--khaki); }
+.node-note { background: var(--note); }
+
+.node-body { padding: 9px 12px 11px; }
+
+.node-type {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--ink-soft);
+  margin-bottom: 3px;
+}
+
+.node-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  outline: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: default;
+  border-radius: 4px;
+}
+
+.node-title.is-editing {
+  cursor: text;
+  background: #fff7e8;
+  box-shadow: 0 0 0 2px rgba(240, 138, 60, .35);
+  padding: 0 3px;
+  margin: 0 -3px;
+}
+
+.node-summary { margin-top: 4px; }
+
+.node-meta {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.node-freq {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef6f0;
+  color: #4b7a5c;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.node-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.node-status {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.node-status.st-todo { background: #f1ece2; color: #8b7b6b; }
+.node-status.st-doing { background: #fff0e0; color: #c46a1e; }
+.node-status.st-done { background: #e6f4ea; color: #3f8a55; }
+
+.node-due {
+  font-size: 11px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.node-note-text {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 60px;
+  overflow: hidden;
+}
+
+.node-progress {
+  position: relative;
+  height: 8px;
+  margin: 2px 0 4px;
+  border-radius: 999px;
+  background: #f1e8d8;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.node-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--orange);
+  transition: width .18s ease;
+}
+
+.node-progress-text { font-size: 11px; color: var(--ink-soft); }
+
+.connector {
+  position: absolute;
+  right: -11px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--brown);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--brown);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: crosshair;
+  opacity: 0;
+  transition: opacity .15s, background .15s, color .15s, transform .15s;
+}
+
+.node:hover .connector,
+.node.is-selected .connector,
+#canvas.is-linking .connector {
+  opacity: 1;
+}
+
+.connector:hover {
+  background: var(--brown);
+  color: #fff;
+  transform: scale(1.12);
+}
+
+/* ---------- 通用悬浮菜单 ---------- */
+.menu {
+  position: absolute;
+  z-index: 20;
+  display: none;
+  min-width: 128px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 22px rgba(120, 90, 50, .2);
+  user-select: none;
+}
+
+.menu-title {
+  padding: 5px 10px 4px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--ink-soft);
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu button:hover:not(:disabled) { background: #fff3e2; }
+.menu button:disabled { opacity: .38; cursor: not-allowed; }
+.menu button.danger:hover:not(:disabled) { background: #fdeeea; color: #b5523a; }
+
+.menu-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--line);
+}
+
+.menu .ct-icon {
+  display: inline-block;
+  width: 14px;
+  margin-right: 6px;
+  text-align: center;
+}
+
+.help-panel { width: 256px; padding: 8px 12px 10px; }
+.help-panel p {
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  white-space: normal;
+}
+.help-panel b { color: var(--ink); }
+
+/* ---------- 自定义类型表单 ---------- */
+.custom-form {
+  width: 280px;
+  padding: 10px 14px 12px;
+  z-index: 24;
+}
+
+.form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.form-label {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--ink-soft);
+}
+
+.form-error {
+  min-height: 16px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: #c0522e;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.form-actions button {
+  display: inline-block;
+  width: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.form-actions button:hover { background: #fff3e2; }
+
+.form-actions button.primary {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+
+.form-actions button.primary:hover { background: #e07a2e; border-color: #e07a2e; }
+
+.form-actions button.primary.danger-fill {
+  background: #d9826b;
+  border-color: #d9826b;
+}
+
+.form-actions button.primary.danger-fill:hover { background: #c56a52; border-color: #c56a52; }
+
+.confirm-menu {
+  width: 268px;
+  padding: 10px 14px 12px;
+  z-index: 22;
+}
+
+.confirm-text {
+  margin: 4px 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  white-space: normal;
+}
+
+/* 色块 / 图标选择器（表单与抽屉共用） */
+.dcolor-swatches, .dicon-swatches {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dcolor {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08);
+}
+
+.dcolor.is-active { border-color: var(--ink); }
+
+.dicon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.dicon.is-active { border-color: var(--orange); background: #fff3e2; }
+
+/* ---------- 左侧属性抽屉 ---------- */
+#drawer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 320px;
+  z-index: 15;
+  display: none;
+  flex-direction: column;
+  background: rgba(251, 246, 236, .95);
+  border-right: 1px solid var(--line);
+  box-shadow: 6px 0 24px rgba(120, 90, 50, .14);
+}
+
+#drawer.is-open { display: flex; }
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.drawer-head-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.drawer-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.drawer-actions { display: flex; gap: 6px; flex: none; }
+
+.drawer-actions button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.drawer-actions button:hover { background: #fff3e2; border-color: var(--brown); }
+
+#drawerCloseBtn { width: 28px; padding: 0; font-size: 16px; line-height: 1; }
+
+#drawerEditBtn.active {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+
+.drawer-hint {
+  padding: 10px 16px 0;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dfield {
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .6);
+}
+
+.dfield-label {
+  margin-bottom: 4px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--ink-soft);
+}
+
+.dfield-view {
+  min-height: 20px;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: pointer;
+}
+
+.dfield-view:hover { background: #fff3e2; }
+.dfield-view.is-empty { color: #b8ab9b; }
+.dfield.is-editing { background: #fff; border-color: var(--line); }
+
+.node-color-chip {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: -1px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
+}
+
+.dinput {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fffdf8;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.dinput:focus {
+  border-color: var(--brown);
+  box-shadow: 0 0 0 2px rgba(185, 143, 93, .18);
+}
+
+.dtextarea {
+  min-height: 64px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dfreq-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dfreq-wrap .dinput { flex: 1; min-width: 96px; }
+.dfreq-suffix { font-size: 12px; color: var(--ink-soft); }
+
+/* ---------- 底部 toast ---------- */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  z-index: 30;
+  transform: translateX(-50%) translateY(10px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px 9px 16px;
+  border-radius: 999px;
+  background: rgba(74, 63, 53, .93);
+  color: #fff8ee;
+  font-size: 13px;
+  box-shadow: 0 8px 22px rgba(60, 40, 20, .28);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .16s, transform .16s;
+  white-space: nowrap;
+}
+
+.toast.is-show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+
+.toast-undo {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--orange);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.toast-undo:hover { background: #ff9d52; }
+.toast-undo[hidden] { display: none; }
+</style>
+</head>
+<body>
+<!-- ==================== ② HTML 结构 ==================== -->
+<div id="app">
+  <main id="canvas">
+    <div id="brand" class="hud">元气看板</div>
+
+    <div id="topBar" class="hud">
+      <button type="button" id="tidyBtn">一键整理</button>
+      <button type="button" id="clearEdgesBtn">清空连线</button>
+      <button type="button" id="resetViewBtn">重置视图</button>
+      <button type="button" id="resetCanvasBtn">重置画布</button>
+      <button type="button" id="helpBtn" title="操作提示">?</button>
+    </div>
+
+    <div id="world">
+      <svg id="edges">
+        <defs>
+          <marker id="edgeArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#b98f5d"></path>
+          </marker>
+          <marker id="edgeArrow-advance" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#e07a2e"></path>
+          </marker>
+          <marker id="edgeArrow-support" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#4f8a60"></path>
+          </marker>
+          <marker id="edgeArrow-influence" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#8e6fd8"></path>
+          </marker>
+          <marker id="edgeArrow-reference" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#9a8a78"></path>
+          </marker>
+        </defs>
+        <g id="edgeLines"></g>
+      </svg>
+      <div id="edgeBtns"></div>
+      <div id="nodes"></div>
+      <svg id="tempLayer">
+        <path id="tempLine" style="display:none"></path>
+        <circle id="tempDot" r="4" style="display:none"></circle>
+      </svg>
+    </div>
+
+    <!-- 左侧属性抽屉 -->
+    <aside id="drawer" class="hud" aria-label="节点属性">
+      <div class="drawer-head">
+        <div class="drawer-head-main">
+          <span id="drawerDot" class="drawer-dot"></span>
+          <span id="drawerTypeLabel"></span>
+        </div>
+        <div class="drawer-actions">
+          <button type="button" id="drawerEditBtn">编辑</button>
+          <button type="button" id="drawerCloseBtn" title="关闭">×</button>
+        </div>
+      </div>
+      <div id="drawerHint" class="drawer-hint">点击字段即可修改，改动会立即保存</div>
+      <div id="drawerBody" class="drawer-body"></div>
+    </aside>
+
+    <!-- 新建节点类型菜单 -->
+    <div id="newMenu" class="menu hud">
+      <div class="menu-title">新建节点</div>
+      <button type="button" data-new="project"><span class="btn-dot" style="background:#f08a3c"></span>项目</button>
+      <button type="button" data-new="routine"><span class="btn-dot" style="background:#6faa7f"></span>日常</button>
+      <button type="button" data-new="wish"><span class="btn-dot" style="background:#8e6fd8"></span>愿望</button>
+      <button type="button" data-new="note"><span class="btn-dot" style="background:#c9a66b"></span>便签</button>
+      <div id="customTypeList"></div>
+      <div class="menu-sep"></div>
+      <button type="button" id="customAddBtn">＋ 自定义类型</button>
+      <button type="button" id="newPasteBtn" disabled>粘贴</button>
+    </div>
+
+    <!-- 节点右键菜单 -->
+    <div id="nodeMenu" class="menu hud">
+      <button type="button" id="ctxCopyBtn">复制节点</button>
+      <button type="button" id="ctxPasteBtn" disabled>粘贴</button>
+      <button type="button" id="ctxDeleteBtn" class="danger">删除节点</button>
+      <div class="menu-sep"></div>
+      <button type="button" id="ctxCancelBtn">取消</button>
+    </div>
+
+    <!-- 连线关系菜单 -->
+    <div id="edgeMenu" class="menu hud">
+      <div class="menu-title">连线关系</div>
+      <button type="button" data-rel="advance"><span class="btn-dot" style="background:#e07a2e"></span>推进</button>
+      <button type="button" data-rel="support"><span class="btn-dot" style="background:#4f8a60"></span>支撑</button>
+      <button type="button" data-rel="influence"><span class="btn-dot" style="background:#8e6fd8"></span>影响</button>
+      <button type="button" data-rel="reference"><span class="btn-dot" style="background:#9a8a78"></span>参考</button>
+      <div class="menu-sep"></div>
+      <button type="button" id="edgeClearBtn">清除定义</button>
+    </div>
+
+    <!-- 一键整理菜单 -->
+    <div id="tidyMenu" class="menu hud">
+      <div class="menu-title">一键整理</div>
+      <button type="button" data-tidy="type">按类型</button>
+      <button type="button" data-tidy="status">按状态</button>
+      <button type="button" data-tidy="relation">按连接关系</button>
+      <button type="button" data-tidy="created">按创建时间</button>
+    </div>
+
+    <!-- 自定义类型右键菜单 -->
+    <div id="ctypeMenu" class="menu hud">
+      <div class="menu-title">自定义类型</div>
+      <button type="button" id="ctypeRenameBtn">重命名</button>
+      <button type="button" id="ctypeDeleteBtn" class="danger">删除类型</button>
+      <div class="menu-sep"></div>
+      <button type="button" id="ctypeCancelBtn">取消</button>
+    </div>
+
+    <!-- 自定义类型表单 -->
+    <div id="customForm" class="menu custom-form hud">
+      <div class="menu-title" id="customFormTitle">自定义类型</div>
+      <div class="form-row">
+        <span class="form-label">名称</span>
+        <input type="text" id="customNameInput" class="dinput" maxlength="12" placeholder="例如：学习 / 健身" autocomplete="off">
+      </div>
+      <div class="form-row">
+        <span class="form-label">颜色</span>
+        <div id="customColorList" class="dcolor-swatches"></div>
+      </div>
+      <div class="form-row">
+        <span class="form-label">图标</span>
+        <div id="customIconList" class="dicon-swatches"></div>
+      </div>
+      <div id="customFormError" class="form-error"></div>
+      <div class="form-actions">
+        <button type="button" id="customCancelBtn">取消</button>
+        <button type="button" id="customConfirmBtn" class="primary">创建节点</button>
+      </div>
+    </div>
+
+    <!-- 重置画布二次确认 -->
+    <div id="confirmMenu" class="menu confirm-menu hud">
+      <div class="menu-title">重置画布？</div>
+      <p class="confirm-text">将清空全部节点、连线与视图（自定义类型保留），此操作不可恢复。</p>
+      <div class="form-actions">
+        <button type="button" id="confirmCancelBtn">取消</button>
+        <button type="button" id="confirmResetBtn" class="primary danger-fill">确认重置</button>
+      </div>
+    </div>
+
+    <!-- 操作提示 -->
+    <div id="helpPanel" class="menu help-panel hud">
+      <div class="menu-title">操作提示</div>
+      <p><b>新建节点</b>：双击空白 / 右键空白；菜单底部可选「＋ 自定义类型」</p>
+      <p><b>连线</b>：从卡片右侧 + 拖到另一张卡片直接连线；拖到空白松手可选类型新建并自动连线</p>
+      <p><b>连线操作</b>：悬停显示中点 ×，左键点击切断（可撤销）；右键设置关系：推进 / 支撑 / 影响 / 参考</p>
+      <p><b>属性抽屉</b>：单击卡片打开左侧抽屉，点击字段修改；双击标题只改标题</p>
+      <p><b>删除</b>：选中卡片按 Delete / Backspace，或右键删除；底部 toast 可撤销</p>
+      <p><b>画布</b>：拖空白平移，滚轮缩放；右上「一键整理」支持按类型 / 状态 / 连接关系 / 创建时间</p>
+    </div>
+
+    <div id="zoomBar" class="hud">
+      <button type="button" id="zoomOutBtn" title="缩小">－</button>
+      <span id="zoomLabel">100%</span>
+      <button type="button" id="zoomInBtn" title="放大">＋</button>
+      <button type="button" id="zoomResetBtn" title="重置视图">重置</button>
+    </div>
+
+    <!-- 底部 toast -->
+    <div id="toast" class="toast hud">
+      <span id="toastText"></span>
+      <button type="button" id="toastUndoBtn" class="toast-undo" hidden>撤销</button>
+    </div>
+  </main>
+</div>
+<script>
+'use strict';

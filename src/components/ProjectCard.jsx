@@ -17,6 +17,7 @@ export default function ProjectCard({ project, steps, onOpen }) {
   return (
     <button
       type="button"
+      data-preview-allow
       onClick={() => onOpen?.(project)}
       className={`relative w-full overflow-hidden rounded-[20px] p-4 text-left ring-1 transition ${
         finished

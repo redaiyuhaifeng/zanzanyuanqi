@@ -1,5 +1,7 @@
 import { supabase } from './supabase'
 import { getProfile } from './api'
+import { blockPreviewAction, isPreviewActive } from './preview'
+import { previewExploreState } from './previewData'
 import { toKey } from './checkin'
 import {
   GRID_CELL_MAX,
@@ -66,6 +68,7 @@ async function expireStale(today) {
 }
 
 export async function loadExploreState() {
+  if (isPreviewActive()) return previewExploreState()
   const today = todayKey()
   await expireStale(today)
 
@@ -105,6 +108,7 @@ async function getGrid(gridId) {
 }
 
 export async function createGrid(userId, cells, scratch = false) {
+  if (isPreviewActive()) return blockPreviewAction()
   const today = todayKey()
   await expireStale(today)
 
@@ -154,6 +158,7 @@ export async function createGrid(userId, cells, scratch = false) {
 }
 
 export async function abandonGrid(gridId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase
     .from('explore_grids')
     .update({ status: 'abandoned', abandoned_at: new Date().toISOString() })
@@ -168,6 +173,7 @@ export async function abandonGrid(gridId) {
 
 // 刮开一格：只有刮刮乐模式，且同时最多两格处于「已刮开未打勾」
 export async function revealGridCell(gridId, index) {
+  if (isPreviewActive()) return blockPreviewAction()
   const grid = await getGrid(gridId)
   if (grid.status !== 'active') throw new Error('这张九宫格已经结束了')
   if (grid.mode !== 'scratch') return grid
@@ -196,6 +202,7 @@ export async function revealGridCell(gridId, index) {
 
 // 打勾：普通模式可取消；刮刮乐只能勾已刮开的格子且不能取消
 export async function checkGridCell(userId, gridId, index) {
+  if (isPreviewActive()) return blockPreviewAction()
   const grid = await getGrid(gridId)
   if (grid.status !== 'active') throw new Error('这张九宫格已经结束了')
 
@@ -261,6 +268,7 @@ async function getLottery(lotteryId) {
 }
 
 export async function createLottery(userId, ticketNo) {
+  if (isPreviewActive()) return blockPreviewAction()
   const today = todayKey()
   await expireStale(today)
 
@@ -292,6 +300,7 @@ export async function createLottery(userId, ticketNo) {
 }
 
 export async function completeLotteryTask(lotteryId, taskId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const lottery = await getLottery(lotteryId)
   if (lottery.status !== 'active') throw new Error('这张彩票已经结束了')
 
@@ -316,6 +325,7 @@ export async function completeLotteryTask(lotteryId, taskId) {
 }
 
 export async function settleLottery(userId, lotteryId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const lottery = await getLottery(lotteryId)
   const storedHits = countLuckyHits(lottery.lucky_numbers || [])
 

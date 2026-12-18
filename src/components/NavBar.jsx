@@ -8,6 +8,7 @@ const items = [
   { to: '/goals', label: '待办' },
   { to: '/collection', label: '收藏' },
   { to: '/explore', label: '探索' },
+  { to: '/canvas', label: '画布' },
   { to: '/stats', label: '我的' },
 ]
 
@@ -15,9 +16,9 @@ const items = [
 const NAV_TEXT = 'text-[#4a3427] [text-shadow:0_1px_8px_rgba(255,255,255,0.55)]'
 
 export default function NavBar() {
-  const { profile, user, signOut } = useAuth()
+  const { profile, user, signOut, isPreview, exitPreview } = useAuth()
   const { pathname } = useLocation()
-  const name = profile?.nickname || user?.email || '同学'
+  const name = isPreview ? '预览访客' : profile?.nickname || user?.email || '同学'
 
   const [scrolled, setScrolled] = useState(false)
 
@@ -33,7 +34,7 @@ export default function NavBar() {
   const showBg = scrolled && !isCover
 
   return (
-    <header className="sticky top-0 z-30">
+    <header data-preview-allow className="sticky top-0 z-30">
       {/* 底色是一段向下淡出的渐变，没有硬边，也不会像贴纸一样横切画面 */}
       <div
         aria-hidden
@@ -80,7 +81,13 @@ export default function NavBar() {
           </span>
           <button
             type="button"
-            onClick={() => signOut().catch((error) => console.error(error.message))}
+            onClick={() => {
+              if (isPreview) {
+                exitPreview()
+                return
+              }
+              signOut().catch((error) => console.error(error.message))
+            }}
             className={[
               'shrink-0 text-sm underline-offset-4 transition-colors duration-200',
               'hover:text-[#3e2b23] hover:underline',
@@ -88,7 +95,7 @@ export default function NavBar() {
               'opacity-75',
             ].join(' ')}
           >
-            退出
+            {isPreview ? '退出预览' : '退出'}
           </button>
         </div>
       </div>

@@ -62,6 +62,7 @@ export default function BadgeSlot({ badge, folder, owned, onOpen }) {
           owned ? (
             <button
               type="button"
+              data-preview-allow
               onClick={() =>
                 onOpen?.({ kind: 'badge', name: badge.name, src: candidates[tryIndex] })
               }

@@ -77,11 +77,14 @@ npm run deploy:pages
 src/
 ├─ pages/      今日 / 打卡 / 待办 / 收藏 / 我的 / 登录
 ├─ components/ NavBar 等通用组件
-├─ lib/        Supabase 客户端、常量、数据访问、抽卡与统计
+├─ lib/        Supabase 客户端、常量、数据访问、抽卡与统计、预览演示数据
 ├─ data/       卡牌配置（静态资源，不入库）
-└─ context/    登录状态
+├─ canvas/     自由生活画布引擎（独立模块，数据存画布自己的四张表）
+└─ context/    登录状态、只读预览状态
 supabase/      建表与 RLS 脚本（在 Supabase SQL Editor 执行）
 ```
+
+> 登录页「先看看页面」进入只读预览：浏览全部页面与演示数据，所有写操作被拦截并提示注册，不读写 Supabase 业务数据。
 
 ## 进度
 

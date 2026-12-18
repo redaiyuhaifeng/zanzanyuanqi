@@ -75,7 +75,7 @@ export default function GuideModal({ open, onClose }) {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center overflow-hidden p-3 sm:p-4">
+    <div data-preview-allow className="fixed inset-0 z-[70] grid place-items-center overflow-hidden p-3 sm:p-4">
       <div
         onClick={onClose}
         aria-hidden

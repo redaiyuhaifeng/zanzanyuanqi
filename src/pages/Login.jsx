@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 const ERROR_TEXT = {
@@ -17,15 +17,27 @@ function toText(message) {
 }
 
 export default function Login() {
-  const { signIn, signUp } = useAuth()
+  const { signIn, signUp, enterPreview } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
-  const [mode, setMode] = useState('signin')
+  const [mode, setMode] = useState(() =>
+    searchParams.get('mode') === 'signup' ? 'signup' : 'signin',
+  )
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    if (searchParams.get('mode') === 'signup') setMode('signup')
+  }, [searchParams])
+
+  function handlePreview() {
+    enterPreview()
+    navigate('/', { replace: true })
+  }
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -149,9 +161,13 @@ export default function Login() {
         </div>
 
         <p className="mt-6 text-center text-xs text-ink-soft">
-          <Link to="/" className="hover:text-ink">
+          <button
+            type="button"
+            onClick={handlePreview}
+            className="underline-offset-4 transition-colors hover:text-ink hover:underline"
+          >
             先看看页面 →
-          </Link>
+          </button>
         </p>
       </div>
     </div>

@@ -1,15 +1,30 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { ensureProfile, getProfile } from '../lib/api'
 import { clearCache } from '../lib/cache'
+import { PREVIEW_USER_ID, previewProfile } from '../lib/previewData'
+import { usePreview } from './PreviewContext'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
+  const { isPreview, enterPreview, exitPreview } = usePreview()
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const userIdRef = useRef(null)
+
+  const previewUser = useMemo(
+    () =>
+      isPreview
+        ? { id: PREVIEW_USER_ID, email: 'preview@zanzan.local', user_metadata: {} }
+        : null,
+    [isPreview],
+  )
+  const previewDemoProfile = useMemo(
+    () => (isPreview ? previewProfile() : null),
+    [isPreview],
+  )
 
   useEffect(() => {
     if (!supabase) return
@@ -58,34 +73,50 @@ export function AuthProvider({ children }) {
   }, [session])
 
   const refreshProfile = useCallback(async () => {
+    if (isPreview) return previewProfile()
     if (!session?.user) return null
     const row = await getProfile(session.user.id)
     setProfile(row)
     return row
-  }, [session])
+  }, [session, isPreview])
 
-  const signIn = useCallback(async (email, password) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) throw error
-  }, [])
+  const signIn = useCallback(
+    async (email, password) => {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) throw error
+      if (isPreview) exitPreview()
+    },
+    [isPreview, exitPreview],
+  )
 
-  const signUp = useCallback(async (email, password) => {
-    const { data, error } = await supabase.auth.signUp({ email, password })
-    if (error) throw error
-    return data
-  }, [])
+  const signUp = useCallback(
+    async (email, password) => {
+      const { data, error } = await supabase.auth.signUp({ email, password })
+      if (error) throw error
+      if (isPreview) exitPreview()
+      return data
+    },
+    [isPreview, exitPreview],
+  )
 
   const signOut = useCallback(async () => {
+    if (isPreview) {
+      exitPreview()
+      return
+    }
     const { error } = await supabase.auth.signOut()
     if (error) throw error
-  }, [])
+  }, [isPreview, exitPreview])
 
   const value = {
     session,
-    user: session?.user ?? null,
-    profile,
+    user: session?.user ?? previewUser,
+    profile: session?.user ? profile : previewDemoProfile,
     loading,
     configured: isSupabaseConfigured,
+    isPreview,
+    enterPreview,
+    exitPreview,
     signIn,
     signUp,
     signOut,

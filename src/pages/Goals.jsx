@@ -438,6 +438,7 @@ export default function Goals() {
                 <button
                   key={item.key}
                   type="button"
+                  data-preview-allow
                   onClick={() => setView(item.key)}
                   aria-pressed={active}
                   className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-base transition lg:justify-between ${
@@ -557,6 +558,7 @@ export default function Goals() {
                 <div className="pt-2">
                   <button
                     type="button"
+                    data-preview-allow
                     onClick={() => setShowDone((open) => !open)}
                     aria-expanded={showDone}
                     className="flex w-full items-center justify-between rounded-[16px] bg-[#fffdf7]/80 px-4 py-2.5 text-sm text-ink-soft ring-1 ring-white/60 transition hover:text-ink"
@@ -630,6 +632,7 @@ export default function Goals() {
                 <div className="pt-2">
                   <button
                     type="button"
+                    data-preview-allow
                     onClick={() => setShowDone((open) => !open)}
                     aria-expanded={showDone}
                     className="flex w-full items-center justify-between rounded-[16px] bg-[#fffdf7]/80 px-4 py-2.5 text-sm text-ink-soft ring-1 ring-white/60 transition hover:text-ink"

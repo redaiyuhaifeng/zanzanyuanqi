@@ -88,7 +88,7 @@ export default function ArtLightbox({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center overflow-hidden p-4">
+    <div data-preview-allow className="fixed inset-0 z-[60] grid place-items-center overflow-hidden p-4">
       <div
         onClick={onClose}
         aria-hidden

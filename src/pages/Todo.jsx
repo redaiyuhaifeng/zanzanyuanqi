@@ -328,6 +328,7 @@ export default function Todo() {
               {!isTodaySelected && (
                 <button
                   type="button"
+                  data-preview-allow
                   onClick={() => setSelectedKey(todayKey)}
                   className="shrink-0 rounded-full border border-line px-3 py-1 text-xs text-ink-soft transition hover:bg-cream hover:text-ink"
                 >

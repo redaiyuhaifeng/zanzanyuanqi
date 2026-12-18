@@ -56,6 +56,7 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
               {hasArt ? (
                 <button
                   type="button"
+                  data-preview-allow
                   onClick={() =>
                     onOpen?.({ kind: 'figure', name: figure.name, views })
                   }

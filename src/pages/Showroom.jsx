@@ -196,6 +196,7 @@ export default function Showroom() {
             </div>
             <button
               type="button"
+              data-preview-allow
               onClick={revealProgress}
               aria-label="查看积分进度"
               className="relative mt-2.5 block h-5 w-full cursor-pointer overflow-hidden rounded-full bg-[#e7d8c5] text-left"
@@ -224,6 +225,7 @@ export default function Showroom() {
                 <button
                   key={room.key}
                   type="button"
+                  data-preview-allow
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTab(room.key)}

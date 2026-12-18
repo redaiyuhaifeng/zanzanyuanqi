@@ -1,10 +1,13 @@
 import { supabase } from './supabase'
+import { blockPreviewAction, isPreviewActive } from './preview'
+import * as previewData from './previewData'
 import { drawCard, drawShopItem } from './gacha'
 import { CHECKIN_ENERGY, ENERGY_THRESHOLD, PROJECT_STEP_ENERGY, ROUTINE_ENERGY, ROUTINE_ENERGY_LIMIT } from './constants'
 import { currentStreak, isoWeekKey, weekDoneCount } from './stats'
 import { collectionLevel, collectionPoints, LEVEL_REWARD_ENERGY, SHOP_GOODS } from '../data/collection'
 
 export async function getProfile(userId) {
+  if (isPreviewActive()) return previewData.previewProfile()
   const { data, error } = await supabase
     .from('profiles')
     .select('*')
@@ -17,6 +20,7 @@ export async function getProfile(userId) {
 
 // 正常情况下由数据库触发器创建；这里做一次兜底，避免触发器未装时白屏
 export async function ensureProfile(user) {
+  if (isPreviewActive()) return previewData.previewProfile()
   const existing = await getProfile(user.id)
   if (existing) return existing
 
@@ -33,6 +37,7 @@ export async function ensureProfile(user) {
 
 // 改用户名：只改动 nickname，其它字段不碰
 export async function updateNickname(userId, nickname) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase
     .from('profiles')
     .update({ nickname })
@@ -47,6 +52,7 @@ export async function updateNickname(userId, nickname) {
 // ---------------- 目标 ----------------
 
 export async function listGoals() {
+  if (isPreviewActive()) return previewData.previewGoals()
   const { data, error } = await supabase
     .from('goals')
     .select('*')
@@ -57,6 +63,7 @@ export async function listGoals() {
 }
 
 export async function createGoal(userId, { title, type }) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase
     .from('goals')
     .insert({ user_id: userId, title, type })
@@ -68,6 +75,7 @@ export async function createGoal(userId, { title, type }) {
 }
 
 export async function deleteGoal(goalId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { error } = await supabase.from('goals').delete().eq('id', goalId)
   if (error) throw error
 }
@@ -75,6 +83,7 @@ export async function deleteGoal(goalId) {
 // ---------------- 事件（任务） ----------------
 
 export async function listTasks() {
+  if (isPreviewActive()) return previewData.previewTasks()
   const { data, error } = await supabase
     .from('tasks')
     .select('*')
@@ -102,6 +111,7 @@ export async function createTask(
     doneAt = null,
   },
 ) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase
     .from('tasks')
     .insert({
@@ -128,12 +138,14 @@ export async function createTask(
 }
 
 export async function deleteTask(taskId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { error } = await supabase.from('tasks').delete().eq('id', taskId)
   if (error) throw error
 }
 
 // 只改传进来的字段：改名 / 轻重 / 元气 / 分类 / 紧急 / 备注 / 交付物 / 日期 / 状态
 export async function updateTask(taskId, patch) {
+  if (isPreviewActive()) return blockPreviewAction()
   const columns = {
     name: patch.name,
     type: patch.type,
@@ -158,6 +170,7 @@ export async function updateTask(taskId, patch) {
 // ---------------- 子任务（WBS） ----------------
 
 export async function listTaskSteps() {
+  if (isPreviewActive()) return previewData.previewTaskSteps()
   const { data, error } = await supabase
     .from('task_steps')
     .select('*')
@@ -169,6 +182,7 @@ export async function listTaskSteps() {
 
 // 编辑时整组覆盖：先删后插，顺序按下标写进 sort_order
 export async function replaceTaskSteps(userId, taskId, steps) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { error: clearError } = await supabase
     .from('task_steps')
     .delete()
@@ -195,6 +209,7 @@ export async function replaceTaskSteps(userId, taskId, steps) {
 }
 
 export async function updateTaskStep(stepId, done) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { error } = await supabase
     .from('task_steps')
     .update({ done })
@@ -208,6 +223,7 @@ export async function updateTaskStep(stepId, done) {
 // 完成一个事件：写任务状态、打卡流水、元气流水、更新元气
 // 重事件不产生元气，返回 needsGacha 让页面立刻开盒
 export async function completeTask(userId, task) {
+  if (isPreviewActive()) return blockPreviewAction()
   const now = new Date().toISOString()
 
   const { data: updated, error: taskError } = await supabase
@@ -255,6 +271,7 @@ export async function completeTask(userId, task) {
 
 // 只取日历要用的字段，按日期升序；RLS 保证只拿到自己的
 export async function listDayCheckins() {
+  if (isPreviewActive()) return previewData.previewDayCheckins()
   const { data, error } = await supabase
     .from('day_checkins')
     .select('day, type, label, note')
@@ -266,6 +283,7 @@ export async function listDayCheckins() {
 
 // 一天只允许一条：已存在就覆盖（不再加元气），首次打卡才 +1 元气并记流水
 export async function saveDayCheckin(userId, { day, type, label, note }) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data: existing, error: findError } = await supabase
     .from('day_checkins')
     .select('day')
@@ -323,6 +341,7 @@ export async function saveDayCheckin(userId, { day, type, label, note }) {
 // ---------------- 开盒 ----------------
 
 export async function listGachaRecords(limit = null) {
+  if (isPreviewActive()) return previewData.previewGachaRecords()
   let query = supabase
     .from('gacha_records')
     .select('*')
@@ -337,6 +356,7 @@ export async function listGachaRecords(limit = null) {
 
 // 收藏获得记录（积分按记录累加）
 export async function listCollectionRecords() {
+  if (isPreviewActive()) return previewData.previewCollectionRecords()
   const { data, error } = await supabase
     .from('collection_records')
     .select('*')
@@ -400,6 +420,7 @@ async function recordCollectionItem(userId, { itemType, itemId, quality = 'norma
 
 // 抽一张卡并入库；source: heavy / energy / ticket / project
 export async function openGacha(userId, source = 'energy', { forceRare = false } = {}) {
+  if (isPreviewActive()) return blockPreviewAction()
   const [records, owned] = await Promise.all([
     listGachaRecords(),
     listCollectionRecords(),
@@ -436,6 +457,7 @@ export async function openGacha(userId, source = 'energy', { forceRare = false }
 
 // 用 10 点元气兑换一次普通开盒
 export async function spendEnergyForGacha(userId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const profile = await getProfile(userId)
   if (!profile) throw new Error('找不到个人信息')
 
@@ -462,6 +484,7 @@ export async function spendEnergyForGacha(userId) {
 
 // 消耗一张稀有券，必出稀有及以上
 export async function useRareTicket(userId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const profile = await getProfile(userId)
   if (!profile || profile.rare_tickets < 1) throw new Error('还没有稀有券')
 
@@ -478,6 +501,7 @@ export async function useRareTicket(userId) {
 
 // 待拆物品（未拆开的，按购买先后）
 export async function listShopItems() {
+  if (isPreviewActive()) return previewData.previewShopItems()
   const { data, error } = await supabase
     .from('shop_items')
     .select('*')
@@ -490,6 +514,7 @@ export async function listShopItems() {
 
 // 用元气买一个商品，先放进待拆，不立刻抽
 export async function buyShopItem(userId, kind, count = 1) {
+  if (isPreviewActive()) return blockPreviewAction()
   const goods = SHOP_GOODS.find((item) => item.kind === kind)
   if (!goods) throw new Error('找不到这个商品')
 
@@ -527,6 +552,7 @@ export async function buyShopItem(userId, kind, count = 1) {
 
 // 拆开 count 个同一种待拆物品：每个独立按概率抽，结果进收藏并计积分
 export async function openShopItems(userId, kind, count = 1) {
+  if (isPreviewActive()) return blockPreviewAction()
   const goods = SHOP_GOODS.find((item) => item.kind === kind)
   if (!goods) throw new Error('找不到这个商品')
 
@@ -602,6 +628,7 @@ export async function openShopItems(userId, kind, count = 1) {
 // ---------------- 统计与里程碑 ----------------
 
 export async function listCheckins() {
+  if (isPreviewActive()) return previewData.previewCheckins()
   const { data, error } = await supabase
     .from('checkins')
     .select('*')
@@ -612,6 +639,7 @@ export async function listCheckins() {
 }
 
 export async function listEnergyLedger() {
+  if (isPreviewActive()) return previewData.previewEnergyLedger()
   const { data, error } = await supabase
     .from('energy_ledger')
     .select('*')
@@ -623,6 +651,7 @@ export async function listEnergyLedger() {
 
 // 里程碑奖励：连续打卡 ≥ 7 天，或本周完成 ≥ 5 件，每周最多领 1 张稀有券
 export async function claimMilestoneTicket(userId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const [profile, checkins, tasks] = await Promise.all([
     getProfile(userId),
     listCheckins(),
@@ -689,6 +718,7 @@ async function awardEnergy(userId, amount, reason, note) {
 }
 
 export async function listRoutines() {
+  if (isPreviewActive()) return previewData.previewRoutines()
   const { data, error } = await supabase
     .from('routines')
     .select('*')
@@ -699,6 +729,7 @@ export async function listRoutines() {
 }
 
 export async function createRoutine(userId, { name, isHabit = false }) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase
     .from('routines')
     .insert({ user_id: userId, name, is_habit: isHabit })
@@ -710,6 +741,7 @@ export async function createRoutine(userId, { name, isHabit = false }) {
 }
 
 export async function updateRoutine(routineId, patch) {
+  if (isPreviewActive()) return blockPreviewAction()
   const columns = { name: patch.name, is_habit: patch.isHabit }
   Object.keys(columns).forEach((key) => {
     if (columns[key] === undefined) delete columns[key]
@@ -720,12 +752,14 @@ export async function updateRoutine(routineId, patch) {
 }
 
 export async function deleteRoutine(routineId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { error } = await supabase.from('routines').delete().eq('id', routineId)
   if (error) throw error
 }
 
 // 日常的全部完成记录（每人数据量很小，一次取回，页面自己算今天 / 历史）
 export async function listRoutineLogs() {
+  if (isPreviewActive()) return previewData.previewRoutineLogs()
   const { data, error } = await supabase
     .from('routine_logs')
     .select('routine_id, day, energy_awarded, done_at')
@@ -737,6 +771,7 @@ export async function listRoutineLogs() {
 
 // 勾一个日常：当天没记录就插入；当天前 5 个各 +1 元气，第 6 个起只打勾
 export async function completeRoutine(userId, routine, day) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data: existing, error: findError } = await supabase
     .from('routine_logs')
     .select('id')
@@ -780,6 +815,7 @@ export async function completeRoutine(userId, routine, day) {
 
 // 列表不带 proof_image：成果图可能几十 KB，只在打开详情时取
 export async function listProjects() {
+  if (isPreviewActive()) return previewData.previewProjects()
   const { data, error } = await supabase
     .from('projects')
     .select('id, user_id, name, duration, due_date, box_type, status, proof_note, completed_at, created_at')
@@ -790,6 +826,7 @@ export async function listProjects() {
 }
 
 export async function getProject(projectId) {
+  if (isPreviewActive()) return previewData.previewProject(projectId)
   const { data, error } = await supabase
     .from('projects')
     .select('*')
@@ -801,6 +838,7 @@ export async function getProject(projectId) {
 }
 
 export async function createProject(userId, { name, duration, dueDate, boxType }) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase
     .from('projects')
     .insert({
@@ -818,6 +856,7 @@ export async function createProject(userId, { name, duration, dueDate, boxType }
 }
 
 export async function updateProject(projectId, patch) {
+  if (isPreviewActive()) return blockPreviewAction()
   const columns = { name: patch.name, duration: patch.duration, due_date: patch.dueDate }
   Object.keys(columns).forEach((key) => {
     if (columns[key] === undefined) delete columns[key]
@@ -828,11 +867,13 @@ export async function updateProject(projectId, patch) {
 }
 
 export async function deleteProject(projectId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { error } = await supabase.from('projects').delete().eq('id', projectId)
   if (error) throw error
 }
 
 export async function listProjectSteps() {
+  if (isPreviewActive()) return previewData.previewProjectSteps()
   const { data, error } = await supabase
     .from('project_steps')
     .select('*')
@@ -843,6 +884,7 @@ export async function listProjectSteps() {
 }
 
 export async function listProjectStepsOf(projectId) {
+  if (isPreviewActive()) return previewData.previewProjectStepsOf(projectId)
   const { data, error } = await supabase
     .from('project_steps')
     .select('*')
@@ -855,6 +897,7 @@ export async function listProjectStepsOf(projectId) {
 
 // 子任务顺序重排：只在「按位置插入」后调用，把整组的 sort_order 重新写成 0..n
 export async function updateProjectStepOrder(orderedIds) {
+  if (isPreviewActive()) return blockPreviewAction()
   const results = await Promise.all(
     orderedIds.map((id, index) =>
       supabase.from('project_steps').update({ sort_order: index }).eq('id', id),
@@ -868,6 +911,7 @@ export async function updateProjectStepOrder(orderedIds) {
 // 父级联动：第三层全勾 → 第二层自动打勾；第二层全勾 → 第一层自动打勾。
 // 父级打勾不给元气，元气只在第三层勾选时发。
 export async function syncProjectParents(projectId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const steps = await listProjectStepsOf(projectId)
   const updates = []
 
@@ -924,6 +968,7 @@ export async function syncProjectParents(projectId) {
 }
 
 export async function addProjectStep(userId, projectId, name, sortOrder = 0, depth = 0) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase
     .from('project_steps')
     .insert({
@@ -942,6 +987,7 @@ export async function addProjectStep(userId, projectId, name, sortOrder = 0, dep
 
 // 新建项目时一次性写入前置拆解的三层 WBS
 export async function addProjectSteps(userId, projectId, steps) {
+  if (isPreviewActive()) return blockPreviewAction()
   if (!steps || steps.length === 0) return []
 
   const { data, error } = await supabase
@@ -962,12 +1008,14 @@ export async function addProjectSteps(userId, projectId, steps) {
 }
 
 export async function deleteProjectStep(stepId) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { error } = await supabase.from('project_steps').delete().eq('id', stepId)
   if (error) throw error
 }
 
 // 勾子任务：只有从「未完成」改成完成才给元气，重复点不加
 export async function completeProjectStep(userId, step) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data: updated, error } = await supabase
     .from('project_steps')
     .update({ done: true })
@@ -985,6 +1033,7 @@ export async function completeProjectStep(userId, step) {
 
 // 结算手账：写成果说明（可选成果图），项目才真正完成，然后按 box_type 开盒
 export async function settleProject(userId, project, { note, image }) {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data: updated, error } = await supabase
     .from('projects')
     .update({
@@ -1009,6 +1058,7 @@ export async function settleProject(userId, project, { note, image }) {
 
 // AI 拆解：只把用户写的 prompt 发上去；返回 { ok: true, steps } 或 { ok: false, reason }
 export async function suggestProjectWbs(prompt, name = '') {
+  if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase.functions.invoke('wbs-suggest', {
     body: { prompt, name },
   })
