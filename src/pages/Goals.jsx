@@ -7,7 +7,6 @@ import ProjectCard from '../components/ProjectCard'
 import ProjectDetail from '../components/ProjectDetail'
 import SettlementModal from '../components/SettlementModal'
 import ConfirmDialog from '../components/ConfirmDialog'
-import GachaModal from '../components/GachaModal'
 import Toast from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -171,7 +170,6 @@ export default function Goals() {
   const [detail, setDetail] = useState(null)
   const [settle, setSettle] = useState({ open: false, project: null })
   const [confirm, setConfirm] = useState(null)
-  const [gacha, setGacha] = useState({ open: false, result: null })
 
   const refresh = useCallback(async () => {
     const mutationToken = localMutationRef.current
@@ -503,9 +501,15 @@ export default function Goals() {
     setBusyId(project.id)
     try {
       const result = await settleProject(user.id, project, payload)
+      if (result?.item) {
+        const cachedItems = peekCache(CACHE_KEYS.shopItems)
+        if (Array.isArray(cachedItems)) {
+          setCache(CACHE_KEYS.shopItems, [...cachedItems, result.item])
+        }
+      }
       setSettle({ open: false, project: null })
       setDetail(null)
-      setGacha({ open: true, result })
+      setFlash(`结算完成！${result.label || '奖励'}已放入我的 · 待拆`)
       await refresh()
       await refreshProfile()
     } catch (err) {
@@ -747,7 +751,7 @@ export default function Goals() {
                 <div>
                   <h2 className="text-2xl font-semibold tracking-tight">我的项目</h2>
                   <p className="mt-1 text-sm text-ink-soft">
-                    子任务全部勾完后，要交一份结算手账才能开盒。
+                    子任务全部勾完后，要交一份结算手账才能结算，奖励会放进「我的 · 待拆」。
                   </p>
                 </div>
                 <button
@@ -886,12 +890,6 @@ export default function Goals() {
           if (confirm.kind === 'project') handleDeleteProject(confirm.project)
           else handleDeleteRoutine(confirm.routine)
         }}
-      />
-
-      <GachaModal
-        open={gacha.open}
-        result={gacha.result}
-        onClose={() => setGacha({ open: false, result: null })}
       />
 
       <Toast text={flash} />

@@ -3,6 +3,7 @@ import { blockPreviewAction, isPreviewActive } from './preview'
 import * as previewData from './previewData'
 import { drawCard, drawShopItem } from './gacha'
 import {
+  BOX_TYPES,
   CHECKIN_ENERGY,
   ENERGY_THRESHOLD,
   MONTH_CARD_MILESTONES,
@@ -1139,7 +1140,7 @@ export async function completeProjectStep(userId, step) {
   return { energyGained: PROJECT_STEP_ENERGY, energy }
 }
 
-// 结算手账：写成果说明（可选成果图），项目才真正完成，然后按 box_type 开盒
+// 结算手账：写成果说明（可选成果图），项目才真正完成，对应盲卡/盲袋/盲盒放进「我的 · 待拆」
 export async function settleProject(userId, project, { note, image }) {
   if (isPreviewActive()) return blockPreviewAction()
   const { data: updated, error } = await supabase
@@ -1157,11 +1158,15 @@ export async function settleProject(userId, project, { note, image }) {
   if (error) throw error
   if (!updated || updated.length === 0) throw new Error('这个项目已经完成过了')
 
-  const result = await openGacha(userId, 'project', {
-    forceRare: project.box_type !== 'card',
-  })
+  const kind = BOX_TYPES[project.box_type] ? project.box_type : 'card'
+  const { data: item, error: itemError } = await supabase
+    .from('shop_items')
+    .insert({ user_id: userId, kind })
+    .select('*')
+    .single()
+  if (itemError) throw itemError
 
-  return result
+  return { item, kind, label: BOX_TYPES[kind].label }
 }
 
 // AI 拆解：只把用户写的 prompt 发上去；返回 { ok: true, steps } 或 { ok: false, reason }

@@ -262,7 +262,7 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
               <BoxIcon type={boxKey} size={64} />
             </div>
             <div className="min-w-0">
-              <p className="text-sm text-ink-soft">完成并提交成果，带走它！</p>
+              <p className="text-sm text-ink-soft">完成并提交结算手账，放进「我的 · 待拆」</p>
               <p className="mt-0.5 text-2xl font-semibold tracking-tight text-ink">{box.label}</p>
             </div>
           </div>

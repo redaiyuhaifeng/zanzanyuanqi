@@ -68,7 +68,7 @@ export default function SettlementModal({ open, project, busy, onClose, onSubmit
         <p className="text-sm tracking-[0.2em] text-ink-soft">结算手账</p>
         <h2 className="mt-1 text-2xl font-semibold leading-snug">{project.name}</h2>
         <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-berry/8 px-3 py-1 text-sm text-berry">
-          <BoxIcon type={project.box_type} size={18} /> 完成后掉落{box.label}
+          <BoxIcon type={project.box_type} size={18} /> 结算后{box.label}放入「我的 · 待拆」
         </p>
 
         <label className="mt-5 block">
