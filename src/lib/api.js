@@ -2,7 +2,14 @@ import { supabase } from './supabase'
 import { blockPreviewAction, isPreviewActive } from './preview'
 import * as previewData from './previewData'
 import { drawCard, drawShopItem } from './gacha'
-import { CHECKIN_ENERGY, ENERGY_THRESHOLD, PROJECT_STEP_ENERGY, ROUTINE_ENERGY, ROUTINE_ENERGY_LIMIT } from './constants'
+import {
+  CHECKIN_ENERGY,
+  ENERGY_THRESHOLD,
+  MONTH_CARD_MILESTONES,
+  PROJECT_STEP_ENERGY,
+  ROUTINE_ENERGY,
+  ROUTINE_ENERGY_LIMIT,
+} from './constants'
 import { currentStreak, isoWeekKey, weekDoneCount } from './stats'
 import { collectionLevel, collectionPoints, LEVEL_REWARD_ENERGY, SHOP_GOODS } from '../data/collection'
 
@@ -284,18 +291,21 @@ export async function listDayCheckins() {
 // 一天只允许一条：已存在就覆盖（不再加元气），首次打卡才 +1 元气并记流水
 export async function saveDayCheckin(userId, { day, type, label, note }) {
   if (isPreviewActive()) return blockPreviewAction()
-  const { data: existing, error: findError } = await supabase
-    .from('day_checkins')
-    .select('day')
-    .eq('user_id', userId)
-    .eq('day', day)
-    .maybeSingle()
+  const [existingResult, profile] = await Promise.all([
+    supabase
+      .from('day_checkins')
+      .select('day')
+      .eq('user_id', userId)
+      .eq('day', day)
+      .maybeSingle(),
+    getProfile(userId),
+  ])
 
-  if (findError) throw findError
+  if (existingResult.error) throw existingResult.error
 
   const payload = { type, label: label || null, note: note || null }
 
-  if (existing) {
+  if (existingResult.data) {
     const { error } = await supabase
       .from('day_checkins')
       .update({ ...payload, updated_at: new Date().toISOString() })
@@ -303,7 +313,7 @@ export async function saveDayCheckin(userId, { day, type, label, note }) {
       .eq('day', day)
 
     if (error) throw error
-    return { created: false, energyGained: 0 }
+    return { created: false, energyGained: 0, energy: profile?.energy ?? 0 }
   }
 
   const { error: insertError } = await supabase
@@ -317,25 +327,77 @@ export async function saveDayCheckin(userId, { day, type, label, note }) {
 
   if (insertError) throw insertError
 
-  // 和完成事件一样：先记元气流水，再更新元气总量
-  const profile = await getProfile(userId)
+  // 和完成事件一样：先记元气流水，再更新元气总量（两步互不依赖，并行发）
   const energy = (profile?.energy ?? 0) + CHECKIN_ENERGY
-
-  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
-    user_id: userId,
-    delta: CHECKIN_ENERGY,
-    reason: 'checkin',
-    note: '每日打卡',
-  })
-  if (ledgerError) throw ledgerError
-
-  const { error: profileError } = await supabase
-    .from('profiles')
-    .update({ energy })
-    .eq('id', userId)
-  if (profileError) throw profileError
+  const [ledgerResult, profileResult] = await Promise.all([
+    supabase.from('energy_ledger').insert({
+      user_id: userId,
+      delta: CHECKIN_ENERGY,
+      reason: 'checkin',
+      note: '每日打卡',
+    }),
+    supabase
+      .from('profiles')
+      .update({ energy })
+      .eq('id', userId),
+  ])
+  if (ledgerResult.error) throw ledgerResult.error
+  if (profileResult.error) throw profileResult.error
 
   return { created: true, energyGained: CHECKIN_ENERGY, energy }
+}
+
+function monthDaysOf(month) {
+  const [year, monthIndex] = month.split('-').map(Number)
+  if (!year || !monthIndex) return 0
+  return new Date(year, monthIndex, 0).getDate()
+}
+
+// 月度打卡节点奖励：当月打卡到 7/14/21/28 天各发一张盲卡，满当月天数发盲袋。
+// 用 checkin_month_rewards 主键去重，重复调用不会重复发；奖励直接放进待拆。
+export async function syncMonthCheckinRewards(userId, month, monthCount) {
+  if (isPreviewActive()) return { granted: [], items: [] }
+  if (!month || !Number.isFinite(monthCount)) return { granted: [], items: [] }
+  const monthDays = monthDaysOf(month)
+  if (!monthDays) return { granted: [], items: [] }
+
+  const reached = []
+  MONTH_CARD_MILESTONES.filter((day) => day < monthDays && monthCount >= day).forEach((day) => {
+    reached.push({ month, milestone: `day-${day}`, kind: 'card' })
+  })
+  if (monthCount >= monthDays) reached.push({ month, milestone: 'full', kind: 'bag' })
+  if (reached.length === 0) return { granted: [], items: [] }
+
+  const { data: claimed, error: claimError } = await supabase
+    .from('checkin_month_rewards')
+    .upsert(
+      reached.map((item) => ({ user_id: userId, ...item })),
+      { onConflict: 'user_id,month,milestone', ignoreDuplicates: true },
+    )
+    .select('month, milestone, kind')
+  if (claimError) {
+    if (claimError.code === '42P01' || /relation .* does not exist/i.test(claimError.message || '')) {
+      throw new Error('月度签到奖励还差一张表：请在 Supabase → SQL Editor 里重新运行 supabase/schema.sql（可重复执行）')
+    }
+    throw claimError
+  }
+  if (!claimed || claimed.length === 0) return { granted: [], items: [] }
+
+  const { data: items, error: itemError } = await supabase
+    .from('shop_items')
+    .insert(claimed.map((row) => ({ user_id: userId, kind: row.kind })))
+    .select('*')
+  if (itemError) {
+    await supabase
+      .from('checkin_month_rewards')
+      .delete()
+      .eq('user_id', userId)
+      .eq('month', month)
+      .in('milestone', claimed.map((row) => row.milestone))
+    throw itemError
+  }
+
+  return { granted: claimed.map((row) => row.kind), items: items ?? [] }
 }
 
 // ---------------- 开盒 ----------------
@@ -529,25 +591,25 @@ export async function buyShopItem(userId, kind, count = 1) {
   }
 
   const nextEnergy = energy - totalPrice
-  const { error: profileError } = await supabase
-    .from('profiles')
-    .update({ energy: nextEnergy })
-    .eq('id', userId)
-  if (profileError) throw profileError
-
-  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
-    user_id: userId,
-    delta: -totalPrice,
-    reason: 'gacha',
-    note: amount > 1 ? `购买${goods.label}×${amount}` : `购买${goods.label}`,
-  })
-  if (ledgerError) throw ledgerError
-
   const rows = Array.from({ length: amount }, () => ({ user_id: userId, kind }))
-  const { error: itemError } = await supabase.from('shop_items').insert(rows)
-  if (itemError) throw itemError
+  const [profileResult, ledgerResult, itemResult] = await Promise.all([
+    supabase
+      .from('profiles')
+      .update({ energy: nextEnergy })
+      .eq('id', userId),
+    supabase.from('energy_ledger').insert({
+      user_id: userId,
+      delta: -totalPrice,
+      reason: 'gacha',
+      note: amount > 1 ? `购买${goods.label}×${amount}` : `购买${goods.label}`,
+    }),
+    supabase.from('shop_items').insert(rows).select('*'),
+  ])
+  if (profileResult.error) throw profileResult.error
+  if (ledgerResult.error) throw ledgerResult.error
+  if (itemResult.error) throw itemResult.error
 
-  return { energy: nextEnergy, count: amount }
+  return { energy: nextEnergy, count: amount, items: itemResult.data ?? [] }
 }
 
 // 拆开 count 个同一种待拆物品：每个独立按概率抽，结果进收藏并计积分
@@ -557,11 +619,15 @@ export async function openShopItems(userId, kind, count = 1) {
   if (!goods) throw new Error('找不到这个商品')
 
   const amount = Math.max(1, Math.floor(count))
-  const unopened = (await listShopItems()).filter((item) => item.kind === kind)
+  const [allUnopened, previous, profile] = await Promise.all([
+    listShopItems(),
+    listCollectionRecords(),
+    getProfile(userId),
+  ])
+  const unopened = allUnopened.filter((item) => item.kind === kind)
   if (unopened.length < amount) throw new Error('待拆数量不够')
 
   const batch = unopened.slice(0, amount)
-  const previous = await listCollectionRecords()
   const owned = new Set(previous.map((record) => record.item_id))
 
   const collectionRows = []
@@ -600,28 +666,49 @@ export async function openShopItems(userId, kind, count = 1) {
   }
 
   const now = new Date().toISOString()
-  const { error: markError } = await supabase
-    .from('shop_items')
-    .update({ status: 'opened', opened_at: now })
-    .in('id', batch.map((item) => item.id))
-  if (markError) throw markError
+  const level = collectionLevel(totalPoints)
+  const settledLevel = profile?.collection_level ?? 1
+  const energyReward = level > settledLevel ? (level - settledLevel) * LEVEL_REWARD_ENERGY : 0
+  const nextEnergy = (profile?.energy ?? 0) + energyReward
 
-  const { error: collectionError } = await supabase.from('collection_records').insert(collectionRows)
-  if (collectionError) throw collectionError
-
+  const writes = [
+    supabase
+      .from('shop_items')
+      .update({ status: 'opened', opened_at: now })
+      .in('id', batch.map((item) => item.id)),
+    supabase.from('collection_records').insert(collectionRows),
+  ]
   if (gachaRows.length > 0) {
-    const { error: gachaError } = await supabase.from('gacha_records').insert(gachaRows)
-    if (gachaError) throw gachaError
+    writes.push(supabase.from('gacha_records').insert(gachaRows))
+  }
+  if (energyReward > 0) {
+    writes.push(
+      supabase.from('energy_ledger').insert({
+        user_id: userId,
+        delta: energyReward,
+        reason: 'reward',
+        note: `收藏等级升到 Lv.${level}`,
+      }),
+    )
+    writes.push(
+      supabase
+        .from('profiles')
+        .update({ energy: nextEnergy, collection_level: level })
+        .eq('id', userId),
+    )
   }
 
-  const energyReward = await settleLevelReward(userId, totalPoints)
+  const writeResults = await Promise.all(writes)
+  const failed = writeResults.find((result) => result.error)
+  if (failed) throw failed.error
 
   return {
     items: results,
     pointsGained: results.reduce((sum, item) => sum + item.points, 0),
     totalPoints,
-    level: collectionLevel(totalPoints),
+    level,
     energyReward,
+    energy: nextEnergy,
   }
 }
 
@@ -697,17 +784,18 @@ export async function claimMilestoneTicket(userId) {
 
 // 记元气流水 + 更新总量，日常与项目子任务共用
 async function awardEnergy(userId, amount, reason, note) {
-  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
-    user_id: userId,
-    delta: amount,
-    reason,
-    note,
-  })
-  if (ledgerError) throw ledgerError
+  const [ledgerResult, profile] = await Promise.all([
+    supabase.from('energy_ledger').insert({
+      user_id: userId,
+      delta: amount,
+      reason,
+      note,
+    }),
+    getProfile(userId),
+  ])
+  if (ledgerResult.error) throw ledgerResult.error
 
-  const profile = await getProfile(userId)
   const energy = (profile?.energy ?? 0) + amount
-
   const { error: profileError } = await supabase
     .from('profiles')
     .update({ energy })
@@ -772,26 +860,27 @@ export async function listRoutineLogs() {
 // 勾一个日常：当天没记录就插入；当天前 5 个各 +1 元气，第 6 个起只打勾
 export async function completeRoutine(userId, routine, day) {
   if (isPreviewActive()) return blockPreviewAction()
-  const { data: existing, error: findError } = await supabase
-    .from('routine_logs')
-    .select('id')
-    .eq('routine_id', routine.id)
-    .eq('day', day)
-    .maybeSingle()
+  const [existingResult, countResult, profile] = await Promise.all([
+    supabase
+      .from('routine_logs')
+      .select('id')
+      .eq('routine_id', routine.id)
+      .eq('day', day)
+      .maybeSingle(),
+    supabase
+      .from('routine_logs')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('day', day)
+      .gt('energy_awarded', 0),
+    getProfile(userId),
+  ])
 
-  if (findError) throw findError
-  if (existing) return { energyGained: 0, capped: false, repeated: true }
+  if (existingResult.error) throw existingResult.error
+  if (countResult.error) throw countResult.error
+  if (existingResult.data) return { energyGained: 0, capped: false, repeated: true }
 
-  const { count, error: countError } = await supabase
-    .from('routine_logs')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', userId)
-    .eq('day', day)
-    .gt('energy_awarded', 0)
-
-  if (countError) throw countError
-
-  const gained = (count ?? 0) < ROUTINE_ENERGY_LIMIT ? ROUTINE_ENERGY : 0
+  const gained = (countResult.count ?? 0) < ROUTINE_ENERGY_LIMIT ? ROUTINE_ENERGY : 0
 
   const { error: insertError } = await supabase.from('routine_logs').insert({
     user_id: userId,
@@ -806,9 +895,26 @@ export async function completeRoutine(userId, routine, day) {
     throw insertError
   }
 
-  if (gained > 0) await awardEnergy(userId, gained, 'checkin', routine.name)
+  let energy = profile?.energy ?? 0
+  if (gained > 0) {
+    energy += gained
+    const [ledgerResult, profileResult] = await Promise.all([
+      supabase.from('energy_ledger').insert({
+        user_id: userId,
+        delta: gained,
+        reason: 'checkin',
+        note: routine.name,
+      }),
+      supabase
+        .from('profiles')
+        .update({ energy })
+        .eq('id', userId),
+    ])
+    if (ledgerResult.error) throw ledgerResult.error
+    if (profileResult.error) throw profileResult.error
+  }
 
-  return { energyGained: gained, capped: gained === 0, repeated: false }
+  return { energyGained: gained, capped: gained === 0, repeated: false, energy }
 }
 
 // ---------------- 项目 ----------------
@@ -1026,9 +1132,11 @@ export async function completeProjectStep(userId, step) {
   if (error) throw error
   if (!updated || updated.length === 0) return { energyGained: 0 }
 
-  await awardEnergy(userId, PROJECT_STEP_ENERGY, 'reward', step.name)
-  await syncProjectParents(step.project_id)
-  return { energyGained: PROJECT_STEP_ENERGY }
+  const [energy] = await Promise.all([
+    awardEnergy(userId, PROJECT_STEP_ENERGY, 'reward', step.name),
+    syncProjectParents(step.project_id),
+  ])
+  return { energyGained: PROJECT_STEP_ENERGY, energy }
 }
 
 // 结算手账：写成果说明（可选成果图），项目才真正完成，然后按 box_type 开盒

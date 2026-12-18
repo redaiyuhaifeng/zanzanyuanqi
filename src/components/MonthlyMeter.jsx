@@ -1,7 +1,7 @@
 import { CHECKIN_ENERGY, MONTH_CARD_MILESTONES } from '../lib/constants'
 
-// 月度打卡进度：满值是当月总天数，节点上标出天数，悬停看奖励。
-// 盲卡/盲袋只做视觉标识，实际发放留给后续迭代。
+// 月度打卡进度：满值是当月总天数，节点上标出天数，悬停看奖励；
+// 达到节点时由打卡数据层自动把盲卡 / 盲袋放进「我的 · 待拆」。
 export default function MonthlyMeter({ month = new Date().getMonth() + 1, monthCount = 0, monthDays = 31, totalEarned = 0, numberRef }) {
   const percent = Math.min(100, Math.round((monthCount / monthDays) * 100))
   // 2 月只有 28 天时，28 天既满勤又是盲卡节点，只留满勤，避免两个图标重叠

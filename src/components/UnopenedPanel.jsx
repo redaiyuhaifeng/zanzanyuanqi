@@ -244,7 +244,8 @@ export default function UnopenedPanel({ items = [], loading = false, userId, onO
       setResult({ ...next, label })
       setResultOpen(true)
       setCount(1)
-      await onOpened?.()
+      // 通知「我的」更新待拆列表与元气，不等它刷新完再解锁按钮
+      onOpened?.({ kind, count: validCount, result: next })
     } catch (err) {
       setOpening(null)
       setError(err.message)

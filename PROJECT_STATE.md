@@ -98,6 +98,8 @@
 | 61 | 登录页「先看看页面」只读预览模式：登录页按钮进入预览态（`sessionStorage` 键 `zanzan_preview_mode`，每标签页独立、关闭失效），未登录也可进入全部主站页面（含画布），导航显示「预览访客 / 退出预览」；预览数据由 `src/lib/previewData.js` 按当天日期动态生成（个人信息 / 待办 / 打卡 / 探索 / 收藏 2 张普通卡 + 1 徽章 + 1 手办 / 画布 6 节点 3 连线 1 自定义类型），不读写真实库；`src/lib/preview.js` + `src/context/PreviewContext.jsx` 双重拦截：数据层 `api.js` / `explore.js` 读写接口在预览态改走演示数据或直接 `blockPreviewAction()`，UI 层捕获阶段拦截所有按钮/输入/表单，仅 `[data-preview-allow]` 标记的只读浏览操作（导航、Tab、日期格、大图、详情、指南、退出预览等）放行；被拦截时弹「注册后可以体验完整功能哦」，可「去注册」（跳 `/login?mode=signup` 并退出预览）或「继续看看」；画布不创建 Supabase store，用 noop store + 演示数据挂载并盖只读覆盖层；进入/退出预览均清空主站内存缓存 | ✅ 2026-12-18 已上线（本地实测各页浏览与拦截、刷新保态、退出清态、零 Supabase 业务请求） |
 | 62 | 预览收藏页减负（测试反馈）：预览不提供全部藏品查看；`previewCollectionRecords` 从生成全部 22 卡 / 5 徽章 / 4 手办改为只生成 2 张普通品质卡牌（世界、太阳，同属好运占卜系列）+ 1 枚徽章（刷题达人）+ 1 个手办（夏日海滩），收藏展室计数、等级与统计随记录自动变为 2/22、1/5、1/4 与 Lv.1（82/100），减少渲染量、避免预览卡顿 | ✅ 2026-12-18 已上线 |
 | 63 | 预览冻结为固定快照（设计调整，减少后续工作量）：预览不再随主站版本更新同步，固定为 2026-12-18 当前版本的一套内容；`npm run build:preview-snapshot` 把当时预览独立构建为静态文件写入 `public/preview/`（`index.html` + `assets/preview-snapshot-*.js/css`，HashRouter 子路由 `#/goals` 等，`publicDir:false` 不复制美术），主站登录页「先看看页面」整页跳到 `${BASE_URL}preview/index.html`，不再在主站内进入实时预览；主站 `main.jsx` 启动时清掉旧预览标记；快照内 `AuthContext` 不初始化/不请求 Supabase、自带本版所需美术资源（`public/preview/美术/`，不依赖主站后续图片）；快照导航「退出预览」与弹窗「去注册 / 已有账号？去登录」清存储后整页回主站 `/login`；日常 `build` / `deploy:pages` 只原样复制 `public/preview/`，**后续主站任何更新都不会改变预览**，只有所有者明确要求更新预览快照时才手动重跑 `npm run build:preview-snapshot` | ✅ 2026-12-18 已上线（本地实测入口、快照内页面/拦截/去注册/退出预览/刷新保持、零 Supabase 请求） |
+| 64 | 修复「本月连续签到奖励不发放」：新增 `syncMonthCheckinRewards`，按当月累计打卡天数到达 7 / 14 / 21 / 28 天各自动发一张盲卡、满当月天数发一个盲袋，直接写入 `shop_items`（我的 · 待拆）；新增 `checkin_month_rewards` 表（主键 `user_id + month + milestone`，RLS 仅本人）做去重，重复调用不会重复发；打卡保存成功后与打开打卡页时都会自动检查补发（老进度也会补到待拆），发完同步写待拆缓存并提示。改动：`src/lib/api.js`、`src/pages/Todo.jsx`、`supabase/schema.sql`（第 12 节）、`MonthlyMeter.jsx` 注释 | ✅ 2026-12-18 已上线（**所有者需在 Supabase 跑一次第四节 A2 的建表 SQL**，否则打卡页会提示奖励还差一张表） |
+| 65 | 交互全面提速（界面先响应、后台落库，失败回退并提示；同时把串行数据库请求改为并行、去掉操作后的整页强制刷新）：店铺购买点击即扣元气/提示/写入待拆缓存；打卡保存点击即关弹窗/填格子/飞元气并校准服务器元气；日常与项目子任务打勾即时勾上并本地联动父级、+1 元气即时显示；九宫格刮开即显示内容（不再等清膜动画与整页重载）、打勾即时切换、九格完成即时提示奖励；彩票任务打勾即时变化，刮奖结算本地先展示、后台等任务落库后再结算；待拆拆开数据查询/写入并行（约 8 轮→2 轮）、拆开动画 860/200ms→540/150ms、拆完不再等整页刷新。新增 `AuthContext.patchProfile` 本地更新资料；打卡/待办/探索/我的均加了「本地刚改过则忽略旧刷新结果」保护。改动：`AuthContext.jsx`、`api.js`、`explore.js`、`Todo.jsx`、`Goals.jsx`、`Explore.jsx`、`ExploreGridPanel.jsx`、`ExploreLotteryPanel.jsx`、`ScratchSurface.jsx`、`ShopModal.jsx`、`UnopenedPanel.jsx`、`UnboxAnimation.jsx`、`Stats.jsx`、`index.css` | ✅ 2026-12-18 已上线（本地构建通过、静态检查无报错） |
 
 依赖：`@supabase/supabase-js` 2.120.0、`react-router-dom` 7.18.7。无动画库 / UI 库 / ORM。
 
@@ -133,6 +135,43 @@ alter table public.profiles add column if not exists last_ticket_week text;
 ```
 
 看到 `Success. No rows returned` 即完成。不跑的话，「领取本周稀有券」按钮永远是灰的。
+
+### A2. 月度签到奖励表 SQL（2026-12-18 新增，必须跑一次）
+
+Supabase → **SQL Editor** → **New query** → 粘贴 → **Run**：
+
+```sql
+create table if not exists public.checkin_month_rewards (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  month text not null,
+  milestone text not null,
+  kind text not null check (kind in ('card', 'bag')),
+  created_at timestamptz not null default now(),
+  primary key (user_id, month, milestone)
+);
+
+alter table public.checkin_month_rewards enable row level security;
+
+drop policy if exists checkin_month_rewards_select_own on public.checkin_month_rewards;
+create policy checkin_month_rewards_select_own on public.checkin_month_rewards
+  for select using (auth.uid() = user_id);
+
+drop policy if exists checkin_month_rewards_insert_own on public.checkin_month_rewards;
+create policy checkin_month_rewards_insert_own on public.checkin_month_rewards
+  for insert with check (auth.uid() = user_id);
+
+drop policy if exists checkin_month_rewards_update_own on public.checkin_month_rewards;
+create policy checkin_month_rewards_update_own on public.checkin_month_rewards
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists checkin_month_rewards_delete_own on public.checkin_month_rewards;
+create policy checkin_month_rewards_delete_own on public.checkin_month_rewards
+  for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.checkin_month_rewards to authenticated;
+```
+
+看到 `Success. No rows returned` 即完成（或直接重跑整份 `supabase/schema.sql`，可重复执行）。不跑的话，打卡页会提示「月度签到奖励还差一张表」，签到奖励不会进待拆。
 
 ### B. GitHub Pages 部署（当前方案，2026-12-12 切换）
 
@@ -241,7 +280,7 @@ npm run preview
 | 各页背景 | 打卡 / 待办 / 盲盒 / 图鉴 / 小屋 / 我的 都用 `public/美术/背景/` 下的同名图（目前都是 `打卡.jpg` 的副本）+ 米色薄纱；今日页是唯一的封面图（`今日.jpg`），不套薄纱；每个页面一个文件，以后可单页替换 |
 | 锁滚动防抖动 | 弹窗打开时给 body 补滚动条等宽内边距，并把宽度写进 `--lock-gutter` 供 fixed 背景层使用；否则滚动条消失会让背景重新缩放，看起来像抽动 |
 | 每日打卡存储 | 表 `public.day_checkins`：`user_id + day` 复合主键，`type/label/note/energy_awarded`；一次打卡 +1 元气，只有首次插入给，同一天改内容不加分；打卡数据跨设备跟随账号 |
-| 打卡进度条 | 满值 = 当月总天数；节点上直接显示天数 7/14/21/28 与满勤天数，**悬停才显示奖励说明**（连续签到 N 天 → 随机盲卡；满勤 → 随机盲袋），条下不放文字。节点判定用当月累计打卡天数；只做视觉标识，暂不发放。2 月 28 天时只留满勤节点 |
+| 打卡进度条 | 满值 = 当月总天数；节点上直接显示天数 7/14/21/28 与满勤天数，**悬停才显示奖励说明**（连续签到 N 天 → 随机盲卡；满勤 → 随机盲袋），条下不放文字。节点判定用当月累计打卡天数；达到节点自动发放随机盲卡 / 满勤盲袋到「我的 · 待拆」（2026-12-18 起，`checkin_month_rewards` 去重）。2 月 28 天时只留满勤节点 |
 | 累计元气 | 「累计获得」= `energy_ledger` 里所有正向 `delta` 之和（完成事件 + 每日打卡），与可花费的 `profiles.energy` 余额区分开 |
 | 打卡落位 | 打卡板块放 `/todo` 顶部，原「今日待办 / 最近获得 / 今日节奏」保留在日历下方，导航文案「待办」→「打卡」 |
 | 待办页位置 | 取代原 `/goals`（路由不变），导航「目标」→「待办」；旧的目标/事件创建页不再保留，统一由待办页承接 |
@@ -284,7 +323,7 @@ npm run preview
 - **GitHub Pages 深链接**：靠构建时生成的 `404.html` 兜底，`npm run build:pages` 会自动做，勿手动删。
 - 中文路径 `d:\元气`：目前正常。
 - 构建产物约 510KB（supabase-js 体积），演示无影响。
-- 客户端多表写入非原子：集中式 `api.js` 顺序写入 + 失败提示兜底。
+- 客户端多表写入非原子：集中式 `api.js` 并行写入 + 失败提示兜底；界面改为乐观更新，失败会回退并提示。
 - 无自动化 UI 测试，页面验证依赖手动清单。
 
 ---
@@ -301,7 +340,7 @@ npm run preview
 ├─ public/美术/  卡面/<系列>/<卡名>.webp、徽章/<系列>/<徽章名>.webp、背景/（今日.jpg 是封面，打卡/待办/收藏/我的.jpg 是各页背景）、图标/（图片用中文文件名，放进去自动生效）
 ├─ scripts/deploy-pages.mjs  一键发布（npm run deploy:pages）
 ├─ scripts/build-preview-snapshot.mjs  手动冻结/重建预览快照（npm run build:preview-snapshot，日常部署不会自动调用）
-├─ supabase/schema.sql   全库结构与 RLS（可重复执行；待办接库后需重跑一次，含 task_steps）
+├─ supabase/schema.sql   全库结构与 RLS（可重复执行；2026-12-18 新增 checkin_month_rewards 月度签到奖励表，需重跑一次）
 ├─ supabase/canvas.sql   画布四张表 + RLS + 授权（独立执行，可重复执行）
 ├─ supabase/functions/wbs-suggest/index.ts   AI 拆 WBS 云函数（Dashboard 里粘贴部署）
 ├─ .tmp/  git-setup.exe、zanzan.zip、pages-deploy（均不入库）

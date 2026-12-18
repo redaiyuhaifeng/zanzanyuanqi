@@ -67,15 +67,38 @@ function LuckyNumbers({ numbers = [], highlight = false, compact = false, celebr
   )
 }
 
-export default function ExploreLotteryPanel({ lottery, reload, notify }) {
-  const { user, refreshProfile } = useAuth()
+export default function ExploreLotteryPanel({ lottery, reload, applyState, notify }) {
+  const { user, patchProfile } = useAuth()
   const [selectedTicket, setSelectedTicket] = useState(null)
   const [confirming, setConfirming] = useState(false)
-  const [busyTask, setBusyTask] = useState(null)
+  const [busyTask] = useState(null)
   const [optimistic, setOptimistic] = useState(null)
   const [celebrate, setCelebrate] = useState(false)
   const [displayReward, setDisplayReward] = useState(0)
   const settleRef = useRef(false)
+  const lotteryRef = useRef(lottery)
+  lotteryRef.current = lottery
+  const queueRef = useRef(Promise.resolve())
+  const pendingRef = useRef(0)
+
+  const applyLottery = (next) => {
+    lotteryRef.current = next
+    applyState({ lottery: next })
+  }
+
+  const enqueue = (task) => {
+    pendingRef.current += 1
+    const run = queueRef.current.then(task, task)
+    queueRef.current = run
+      .then(
+        () => {},
+        () => {},
+      )
+      .finally(() => {
+        pendingRef.current -= 1
+      })
+    return run
+  }
 
   const tasks = Array.isArray(lottery?.tasks) ? lottery.tasks : []
   const doneCount = tasks.filter((task) => task.done).length
@@ -131,58 +154,78 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
     if (!user || !selectedTicket || confirming) return
     setConfirming(true)
     try {
-      await createLottery(user.id, selectedTicket)
-      await reload()
+      const created = await createLottery(user.id, selectedTicket)
+      applyLottery(created)
       setSelectedTicket(null)
       notify('彩票已翻开，完成 5 个小任务吧')
     } catch (err) {
       notify(exploreErrorMessage(err))
-      await reload().catch(() => {})
+      reload().catch(() => {})
     } finally {
       setConfirming(false)
     }
   }
 
-  async function handleTask(taskId) {
-    if (!lottery || busyTask !== null || lottery.status !== 'active') return
-    const target = tasks.find((task) => task.id === taskId)
+  function handleTask(taskId) {
+    const current = lotteryRef.current
+    if (!current || current.status !== 'active') return
+    const currentTasks = Array.isArray(current.tasks) ? current.tasks : []
+    const target = currentTasks.find((task) => task.id === taskId)
     if (!target || target.done) return
-    setBusyTask(taskId)
-    try {
-      await completeLotteryTask(lottery.id, taskId)
-      await reload()
-      if (doneCount + 1 === tasks.length) {
-        notify('任务全部完成，可以刮开奖励区了')
-      }
-    } catch (err) {
-      notify(exploreErrorMessage(err))
-    } finally {
-      setBusyTask(null)
+
+    const nextTasks = currentTasks.map((task) =>
+      task.id === taskId ? { ...task, done: true } : task,
+    )
+    // 先打勾，再告诉后台
+    applyLottery({ ...current, tasks: nextTasks })
+    if (nextTasks.every((task) => task.done)) {
+      notify('任务全部完成，可以刮开奖励区了')
     }
+
+    enqueue(async () => {
+      try {
+        const updated = await completeLotteryTask(current.id, taskId)
+        if (pendingRef.current <= 1) applyLottery(updated)
+      } catch (err) {
+        notify(exploreErrorMessage(err))
+        reload().catch(() => {})
+      }
+    })
   }
 
   async function handleRevealReward() {
-    if (!user || !lottery || settleRef.current) return
+    const current = lotteryRef.current
+    if (!user || !current || settleRef.current) return
     settleRef.current = true
     // 幸运数字本地就能算，刮开后立刻切到结算结果，不等网络返回
     const previewHits = countLuckyHits(luckyNumbers)
     const previewMultiplier = luckyMultiplier(previewHits)
+    const previewReward = LOTTERY_BASE_REWARD * previewMultiplier
     setDisplayReward(0)
     setOptimistic({
       hits: previewHits,
       multiplier: previewMultiplier,
-      rewardEnergy: LOTTERY_BASE_REWARD * previewMultiplier,
+      rewardEnergy: previewReward,
     })
     setCelebrate(true)
+    patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + previewReward }))
     try {
-      const result = await settleLottery(user.id, lottery.id)
+      // 刚勾完的任务可能还在后台落库，等它们写完再结算，避免被判定「任务未完成」
+      await queueRef.current
+      const result = await settleLottery(user.id, current.id)
+      if (result.energyReward !== previewReward) {
+        const delta = result.energyReward - previewReward
+        patchProfile((prev) => ({ energy: Math.max(0, (prev?.energy ?? 0) + delta) }))
+      }
+      if (typeof result.energy === 'number') {
+        patchProfile(() => ({ energy: result.energy }))
+      }
+      if (result.lottery) applyLottery(result.lottery)
       setOptimistic({
         hits: result.hits,
         multiplier: result.multiplier,
         rewardEnergy: result.energyReward,
       })
-      await reload()
-      await refreshProfile()
       notify(
         result.hits > 0
           ? `幸运 7 命中 ${result.hits} 个，元气 +${result.energyReward}`
@@ -192,6 +235,7 @@ export default function ExploreLotteryPanel({ lottery, reload, notify }) {
       settleRef.current = false
       setOptimistic(null)
       setCelebrate(false)
+      patchProfile((prev) => ({ energy: Math.max(0, (prev?.energy ?? 0) - previewReward) }))
       notify(exploreErrorMessage(err))
       throw err
     }

@@ -1,19 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import BoxIcon from './BoxIcon'
 import Toast from './Toast'
 import { SHOP_GOODS } from '../data/collection'
-import { buyShopItem, listShopItems } from '../lib/api'
-import { CACHE_KEYS, refreshCache } from '../lib/cache'
+import { buyShopItem } from '../lib/api'
+import { CACHE_KEYS, peekCache, setCache } from '../lib/cache'
 
 // 店铺：三个货架格，用元气购买后放进「我的 · 待拆」
 const MAX_BUY_COUNT = 99
 
 export default function ShopModal({ open, onClose }) {
-  const { user, profile, refreshProfile } = useAuth()
-  const [buying, setBuying] = useState(null)
+  const { user, profile, patchProfile } = useAuth()
   const [counts, setCounts] = useState({ card: 1, bag: 1, box: 1 })
   const [flash, setFlash] = useState('')
+  const queueRef = useRef(Promise.resolve())
+  const tempSeqRef = useRef(0)
 
   useEffect(() => {
     if (!open) return
@@ -70,8 +71,8 @@ export default function ShopModal({ open, onClose }) {
     })
   }
 
-  async function handleBuy(goods) {
-    if (!user || buying) return
+  function handleBuy(goods) {
+    if (!user) return
     const qty = counts[goods.kind] ?? 1
     const total = goods.price * qty
     if (energy < total) {
@@ -79,23 +80,58 @@ export default function ShopModal({ open, onClose }) {
       return
     }
 
-    setBuying(goods.kind)
-    try {
-      await buyShopItem(user.id, goods.kind, qty)
-      await refreshProfile()
-      // 同步更新待拆缓存，去「我的」时直接看到新买的物品
-      refreshCache(CACHE_KEYS.shopItems, listShopItems).catch(() => {})
-      setFlash(
-        qty > 1
-          ? `已购买 ${qty} 个${goods.label}，已放入我的 · 待拆`
-          : `已购买${goods.label}，已放入我的 · 待拆`,
-      )
-      setCounts((prev) => ({ ...prev, [goods.kind]: 1 }))
-    } catch (err) {
-      setFlash(err.message)
-    } finally {
-      setBuying(null)
+    const tempIds = Array.from({ length: qty }, () => {
+      tempSeqRef.current += 1
+      return `tmp-${goods.kind}-${tempSeqRef.current}`
+    })
+    const placeholders = tempIds.map((id) => ({
+      id,
+      user_id: user.id,
+      kind: goods.kind,
+      status: 'unopened',
+      created_at: new Date().toISOString(),
+    }))
+
+    // 立刻扣元气、放进待拆缓存并提示，不等网络
+    patchProfile((prev) => ({ energy: Math.max(0, (prev?.energy ?? 0) - total) }))
+    const cachedItems = peekCache(CACHE_KEYS.shopItems)
+    if (Array.isArray(cachedItems)) {
+      setCache(CACHE_KEYS.shopItems, [...cachedItems, ...placeholders])
     }
+    setFlash(
+      qty > 1
+        ? `已购买 ${qty} 个${goods.label}，已放入我的 · 待拆`
+        : `已购买${goods.label}，已放入我的 · 待拆`,
+    )
+    setCounts((prev) => ({ ...prev, [goods.kind]: 1 }))
+
+    const run = queueRef.current.then(async () => {
+      try {
+        const result = await buyShopItem(user.id, goods.kind, qty)
+        const cached = peekCache(CACHE_KEYS.shopItems)
+        if (Array.isArray(cached)) {
+          const rest = cached.filter((item) => !tempIds.includes(item.id))
+          const known = new Set(rest.map((item) => item.id))
+          const real = (result.items || []).filter((item) => !known.has(item.id))
+          setCache(CACHE_KEYS.shopItems, [...rest, ...real])
+        }
+      } catch (err) {
+        // 回退元气、占位物品与提示
+        patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + total }))
+        const cached = peekCache(CACHE_KEYS.shopItems)
+        if (Array.isArray(cached)) {
+          setCache(
+            CACHE_KEYS.shopItems,
+            cached.filter((item) => !tempIds.includes(item.id)),
+          )
+        }
+        setFlash(err.message)
+      }
+    })
+    queueRef.current = run.then(
+      () => {},
+      () => {},
+    )
   }
 
   return (
@@ -163,7 +199,6 @@ export default function ShopModal({ open, onClose }) {
                 const qty = counts[goods.kind] ?? 1
                 const total = goods.price * qty
                 const affordable = energy >= total
-                const pending = buying === goods.kind
 
                 return (
                   <div
@@ -204,7 +239,7 @@ export default function ShopModal({ open, onClose }) {
                         <button
                           type="button"
                           onClick={() => adjustCount(goods.kind, -1)}
-                          disabled={pending || qty <= 1}
+                          disabled={qty <= 1}
                           aria-label={`减少${goods.label}数量`}
                           className="grid h-7 w-7 place-items-center rounded-full text-base leading-none text-ink transition-colors hover:bg-cream disabled:opacity-35"
                         >
@@ -219,7 +254,7 @@ export default function ShopModal({ open, onClose }) {
                         <button
                           type="button"
                           onClick={() => adjustCount(goods.kind, 1)}
-                          disabled={pending || qty >= MAX_BUY_COUNT}
+                          disabled={qty >= MAX_BUY_COUNT}
                           aria-label={`增加${goods.label}数量`}
                           className="grid h-7 w-7 place-items-center rounded-full text-base leading-none text-ink transition-colors hover:bg-cream disabled:opacity-35"
                         >
@@ -232,7 +267,6 @@ export default function ShopModal({ open, onClose }) {
                       <button
                         type="button"
                         onClick={() => handleBuy(goods)}
-                        disabled={pending}
                         className={[
                           'mt-1.5 w-full max-w-[168px] rounded-2xl py-2 text-sm font-medium transition-all duration-200',
                           affordable
@@ -240,7 +274,7 @@ export default function ShopModal({ open, onClose }) {
                             : 'bg-[#ece0d2] text-[#b3a292] active:scale-[0.98]',
                         ].join(' ')}
                       >
-                        {pending ? '购买中…' : affordable ? '购买' : '元气不足'}
+                        {affordable ? '购买' : '元气不足'}
                       </button>
                       {!affordable && (
                         <p className="text-[11px] text-[#b08968]">

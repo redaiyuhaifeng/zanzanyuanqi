@@ -535,3 +535,37 @@ create policy explore_lotteries_delete_own on public.explore_lotteries
   for delete using (auth.uid() = user_id);
 
 grant select, insert, update, delete on public.explore_lotteries to authenticated;
+
+-- ---------------------------------------------------------------
+-- 12. checkin_month_rewards：月度打卡节点奖励领取记录（去重用）
+--     当月打卡到 7 / 14 / 21 / 28 天各发一张盲卡，满当月天数发盲袋；
+--     主键 (user_id, month, milestone) 保证同一个月同一节点只发一次。
+-- ---------------------------------------------------------------
+create table if not exists public.checkin_month_rewards (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  month text not null,
+  milestone text not null,
+  kind text not null check (kind in ('card', 'bag')),
+  created_at timestamptz not null default now(),
+  primary key (user_id, month, milestone)
+);
+
+alter table public.checkin_month_rewards enable row level security;
+
+drop policy if exists checkin_month_rewards_select_own on public.checkin_month_rewards;
+create policy checkin_month_rewards_select_own on public.checkin_month_rewards
+  for select using (auth.uid() = user_id);
+
+drop policy if exists checkin_month_rewards_insert_own on public.checkin_month_rewards;
+create policy checkin_month_rewards_insert_own on public.checkin_month_rewards
+  for insert with check (auth.uid() = user_id);
+
+drop policy if exists checkin_month_rewards_update_own on public.checkin_month_rewards;
+create policy checkin_month_rewards_update_own on public.checkin_month_rewards
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists checkin_month_rewards_delete_own on public.checkin_month_rewards;
+create policy checkin_month_rewards_delete_own on public.checkin_month_rewards
+  for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.checkin_month_rewards to authenticated;

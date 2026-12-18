@@ -14,7 +14,7 @@ import {
 } from '../lib/api'
 import { totalEnergyEarned } from '../lib/stats'
 import { backgroundUrl } from '../lib/assets'
-import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
+import { CACHE_KEYS, hasCache, peekCache, refreshCache, setCache } from '../lib/cache'
 import { CARDS } from '../data/cards'
 import { BADGES, FIGURE_SERIES, LEVEL_TITLE, collectionLevel } from '../data/collection'
 
@@ -273,7 +273,7 @@ function JourneyBoard({
 }
 
 export default function Stats() {
-  const { profile, user, refreshProfile } = useAuth()
+  const { profile, user, refreshProfile, patchProfile } = useAuth()
   const [dayCheckins, setDayCheckins] = useState(() => peekCache(CACHE_KEYS.dayCheckins) ?? [])
   const [ledger, setLedger] = useState(() => peekCache(CACHE_KEYS.energyLedger) ?? [])
   const [routines, setRoutines] = useState(() => peekCache(CACHE_KEYS.routines) ?? [])
@@ -285,6 +285,7 @@ export default function Stats() {
     STATS_CACHE_KEYS.some((key) => !hasCache(key)),
   )
   const hydratedRef = useRef(!STATS_CACHE_KEYS.some((key) => !hasCache(key)))
+  const statsMutationRef = useRef(0)
   const [error, setError] = useState('')
   const [guideOpen, setGuideOpen] = useState(false)
 
@@ -332,6 +333,7 @@ export default function Stats() {
   }
 
   const load = useCallback(async () => {
+    const mutationToken = statsMutationRef.current
     const [
       nextDayCheckins,
       nextLedger,
@@ -349,6 +351,8 @@ export default function Stats() {
       refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords),
       refreshCache(CACHE_KEYS.shopItems, listShopItems),
     ])
+    // 刷新期间刚拆过待拆物品，别用旧列表盖掉最新结果
+    if (statsMutationRef.current !== mutationToken) return
     setDayCheckins(nextDayCheckins)
     setLedger(nextLedger)
     setRoutines(nextRoutines)
@@ -358,10 +362,38 @@ export default function Stats() {
     setShopItems(nextShopItems)
   }, [])
 
-  const reloadAfterOpen = useCallback(async () => {
-    await load()
-    await refreshProfile()
-  }, [load, refreshProfile])
+  const handleOpened = useCallback(
+    ({ kind, count, result }) => {
+      statsMutationRef.current += 1
+      if (kind && count > 0) {
+        const cached = peekCache(CACHE_KEYS.shopItems)
+        const base = Array.isArray(cached) ? cached : shopItems
+        let removed = 0
+        const next = base.filter((item) => {
+          if (item.kind === kind && removed < count) {
+            removed += 1
+            return false
+          }
+          return true
+        })
+        setCache(CACHE_KEYS.shopItems, next)
+        setShopItems(next)
+      }
+      if (result && typeof result.energy === 'number') {
+        patchProfile({ energy: result.energy, collection_level: result.level })
+      } else {
+        refreshProfile().catch(() => {})
+      }
+      // 收藏记录与元气流水在后台补拉，用于统计与旅程看板，不阻塞结果弹窗
+      refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords)
+        .then((records) => setRecords(records))
+        .catch(() => {})
+      refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger)
+        .then((rows) => setLedger(rows))
+        .catch(() => {})
+    },
+    [patchProfile, refreshProfile, shopItems],
+  )
 
   useEffect(() => {
     load()
@@ -484,7 +516,7 @@ export default function Stats() {
           items={shopItems}
           loading={loading}
           userId={user?.id}
-          onOpened={reloadAfterOpen}
+          onOpened={handleOpened}
         />
 
         <JourneyBoard

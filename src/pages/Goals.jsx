@@ -30,11 +30,17 @@ import {
   updateProjectStepOrder,
   updateRoutine,
 } from '../lib/api'
-import { PROJECT_LIMIT, ROUTINE_LIMIT } from '../lib/constants'
+import {
+  PROJECT_LIMIT,
+  PROJECT_STEP_ENERGY,
+  ROUTINE_ENERGY,
+  ROUTINE_ENERGY_LIMIT,
+  ROUTINE_LIMIT,
+} from '../lib/constants'
 import { backgroundUrl } from '../lib/assets'
 import { toKey } from '../lib/checkin'
 import { hasChildlessTask } from '../lib/wbs'
-import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
+import { CACHE_KEYS, hasCache, peekCache, refreshCache, setCache } from '../lib/cache'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -55,12 +61,90 @@ function startOfToday() {
 }
 
 export default function Goals() {
-  const { user, profile, refreshProfile } = useAuth()
+  const { user, profile, refreshProfile, patchProfile } = useAuth()
 
   const [routines, setRoutines] = useState(() => peekCache(CACHE_KEYS.routines) ?? [])
   const [logs, setLogs] = useState(() => peekCache(CACHE_KEYS.routineLogs) ?? [])
   const [projects, setProjects] = useState(() => peekCache(CACHE_KEYS.projects) ?? [])
   const [steps, setSteps] = useState(() => peekCache(CACHE_KEYS.projectSteps) ?? [])
+
+  const logsRef = useRef(logs)
+  const stepsRef = useRef(steps)
+  // 乐观更新后的后台写库队列：同一类操作按顺序落库，避免快速连点互相覆盖
+  const queueRef = useRef(Promise.resolve())
+  const localMutationRef = useRef(0)
+
+  const applyLogs = useCallback((updater) => {
+    const current = logsRef.current
+    const next = typeof updater === 'function' ? updater(current) : updater
+    localMutationRef.current += 1
+    logsRef.current = next
+    setLogs(next)
+    setCache(CACHE_KEYS.routineLogs, next)
+  }, [])
+
+  const applySteps = useCallback((updater) => {
+    const current = stepsRef.current
+    const next = typeof updater === 'function' ? updater(current) : updater
+    localMutationRef.current += 1
+    stepsRef.current = next
+    setSteps(next)
+    setCache(CACHE_KEYS.projectSteps, next)
+  }, [])
+
+  const enqueue = useCallback((task) => {
+    const run = queueRef.current.then(task, task)
+    queueRef.current = run.then(
+      () => {},
+      () => {},
+    )
+    return run
+  }, [])
+
+  // 与 syncProjectParents 相同的父级联动规则，先在本地算出父子勾选状态
+  function markStepDoneLocally(list, projectId, stepId) {
+    const next = list.map((item) => (item.id === stepId ? { ...item, done: true } : item))
+    const projectSteps = next.filter((item) => item.project_id === projectId)
+    const patches = new Map()
+
+    let i = 0
+    while (i < projectSteps.length) {
+      if ((projectSteps[i].depth || 0) !== 0) {
+        i += 1
+        continue
+      }
+      const phase = projectSteps[i]
+      const tasks = []
+      let j = i + 1
+      while (j < projectSteps.length && (projectSteps[j].depth || 0) !== 0) {
+        if ((projectSteps[j].depth || 0) === 1) {
+          const task = projectSteps[j]
+          const leaves = []
+          let k = j + 1
+          while (k < projectSteps.length && (projectSteps[k].depth || 0) > 1) {
+            leaves.push(projectSteps[k])
+            k += 1
+          }
+          tasks.push({ task, leaves })
+          j = k
+        } else {
+          j += 1
+        }
+      }
+      tasks.forEach(({ task, leaves }) => {
+        const done = leaves.length > 0 && leaves.every((leaf) => leaf.done)
+        if (Boolean(task.done) !== done) patches.set(task.id, done)
+      })
+      const phaseDone =
+        tasks.length > 0 &&
+        tasks.every(({ leaves }) => leaves.length > 0 && leaves.every((leaf) => leaf.done))
+      if (Boolean(phase.done) !== phaseDone) patches.set(phase.id, phaseDone)
+      i = j
+    }
+
+    if (patches.size === 0) return next
+    return next.map((item) => (patches.has(item.id) ? { ...item, done: patches.get(item.id) } : item))
+  }
 
   const [loading, setLoading] = useState(
     () =>
@@ -90,6 +174,7 @@ export default function Goals() {
   const [gacha, setGacha] = useState({ open: false, result: null })
 
   const refresh = useCallback(async () => {
+    const mutationToken = localMutationRef.current
     const [nextRoutines, nextLogs, nextProjects, nextSteps] = await Promise.all([
       refreshCache(CACHE_KEYS.routines, listRoutines),
       refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
@@ -98,9 +183,14 @@ export default function Goals() {
     ])
 
     setRoutines(nextRoutines)
-    setLogs(nextLogs)
     setProjects(nextProjects)
-    setSteps(nextSteps)
+    // 刷新期间本地刚勾过日常 / 子任务，忽略旧结果，避免盖回乐观状态
+    if (localMutationRef.current === mutationToken) {
+      logsRef.current = nextLogs
+      setLogs(nextLogs)
+      stepsRef.current = nextSteps
+      setSteps(nextSteps)
+    }
   }, [])
 
   useEffect(() => {
@@ -198,27 +288,79 @@ export default function Goals() {
     }
   }
 
-  async function handleCompleteRoutine(routine) {
+  function handleCompleteRoutine(routine) {
     if (!user) {
       setFlash('登录状态失效了，刷新一下再试')
       return
     }
+    const currentLogs = logsRef.current
+    if (currentLogs.some((log) => log.routine_id === routine.id && log.day === todayKey)) return
 
-    setBusyId(routine.id)
-    try {
-      const { energyGained, capped, repeated } = await completeRoutine(user.id, routine, todayKey)
-      if (!repeated) {
-        setFlash(
-          energyGained > 0 ? '元气 +1' : capped ? '今日元气已满，但习惯还在发光哦～' : '完成啦',
-        )
-      }
-      await refresh()
-      await refreshProfile()
-    } catch (err) {
-      setFlash(err.message)
-    } finally {
-      setBusyId(null)
+    const awardedTodayNow = currentLogs.filter(
+      (log) => log.day === todayKey && log.energy_awarded > 0,
+    ).length
+    const optimisticGained =
+      awardedTodayNow < ROUTINE_ENERGY_LIMIT ? ROUTINE_ENERGY : 0
+    const optimisticLog = {
+      routine_id: routine.id,
+      day: todayKey,
+      energy_awarded: optimisticGained,
+      done_at: new Date().toISOString(),
     }
+
+    applyLogs((prev) => [...prev, optimisticLog])
+    if (optimisticGained > 0) {
+      patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + optimisticGained }))
+    }
+    setFlash(optimisticGained > 0 ? '元气 +1' : '今日元气已满，但习惯还在发光哦～')
+
+    enqueue(async () => {
+      try {
+        const { energyGained, capped, repeated } = await completeRoutine(
+          user.id,
+          routine,
+          todayKey,
+        )
+        if (repeated) {
+          if (optimisticGained > 0) {
+            patchProfile((prev) => ({
+              energy: Math.max(0, (prev?.energy ?? 0) - optimisticGained),
+            }))
+          }
+          applyLogs((prev) =>
+            prev.filter((log) => !(log.routine_id === routine.id && log.day === todayKey)),
+          )
+          refresh().catch(() => {})
+          return
+        }
+        if (energyGained !== optimisticGained) {
+          const delta = energyGained - optimisticGained
+          if (delta !== 0) {
+            patchProfile((prev) => ({ energy: Math.max(0, (prev?.energy ?? 0) + delta) }))
+          }
+          applyLogs((prev) =>
+            prev.map((log) =>
+              log.routine_id === routine.id && log.day === todayKey
+                ? { ...log, energy_awarded: energyGained }
+                : log,
+            ),
+          )
+          setFlash(
+            energyGained > 0 ? '元气 +1' : capped ? '今日元气已满，但习惯还在发光哦～' : '完成啦',
+          )
+        }
+      } catch (err) {
+        applyLogs((prev) =>
+          prev.filter((log) => !(log.routine_id === routine.id && log.day === todayKey)),
+        )
+        if (optimisticGained > 0) {
+          patchProfile((prev) => ({
+            energy: Math.max(0, (prev?.energy ?? 0) - optimisticGained),
+          }))
+        }
+        setFlash(err.message)
+      }
+    })
   }
 
   async function handleCreateProject(payload) {
@@ -317,30 +459,41 @@ export default function Goals() {
     }
   }
 
-  async function handleToggleStep(project, step) {
-    if (!user || !step || step.done) return
-    setBusyId(step.id)
-    try {
-      const { energyGained } = await completeProjectStep(user.id, step)
-      if (energyGained > 0) setFlash('元气 +1')
+  function handleToggleStep(project, step) {
+    if (!user || !step) return
+    const currentStep = stepsRef.current.find((item) => item.id === step.id)
+    if (!currentStep || currentStep.done) return
 
-      // 本地先把这个叶子当作已完成，判断是不是全部收尾
-      const after = stepsOf(project.id).map((item) =>
-        item.id === step.id ? { ...item, done: true } : item,
-      )
-      const remainingLeaves = after.filter((item) => (item.depth || 0) === 2 && !item.done).length
+    const afterAll = markStepDoneLocally(stepsRef.current, project.id, step.id)
+    applySteps(afterAll)
+    patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + PROJECT_STEP_ENERGY }))
+    setFlash('元气 +1')
 
-      if (remainingLeaves === 0 && !hasChildlessTask(after)) {
-        setSettle({ open: true, project })
-      }
-
-      await refresh()
-      await refreshProfile()
-    } catch (err) {
-      setFlash(err.message)
-    } finally {
-      setBusyId(null)
+    const afterProject = afterAll.filter((item) => item.project_id === project.id)
+    const remainingLeaves = afterProject.filter(
+      (item) => (item.depth || 0) === 2 && !item.done,
+    ).length
+    if (remainingLeaves === 0 && !hasChildlessTask(afterProject)) {
+      setSettle({ open: true, project })
     }
+
+    enqueue(async () => {
+      try {
+        const { energyGained } = await completeProjectStep(user.id, step)
+        if (energyGained === 0) {
+          patchProfile((prev) => ({
+            energy: Math.max(0, (prev?.energy ?? 0) - PROJECT_STEP_ENERGY),
+          }))
+        }
+      } catch (err) {
+        patchProfile((prev) => ({
+          energy: Math.max(0, (prev?.energy ?? 0) - PROJECT_STEP_ENERGY),
+        }))
+        setFlash(err.message)
+        refresh().catch(() => {})
+        refreshProfile().catch(() => {})
+      }
+    })
   }
 
   async function handleSettle(payload) {

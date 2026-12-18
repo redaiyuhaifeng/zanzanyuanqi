@@ -1,8 +1,8 @@
 import { iconUrl } from '../lib/assets'
 
 // 拆开动画至少展示的时长（毫秒）：接口更快时也等动画撕开/打开完
-export const UNBOX_MIN_MS = 860
-export const UNBOX_LEAVE_MS = 200
+export const UNBOX_MIN_MS = 540
+export const UNBOX_LEAVE_MS = 150
 
 const ICONS = {
   card: '盲卡.png',
@@ -38,12 +38,12 @@ const PIECES = {
 }
 
 const SPARKS = [
-  { dx: -62, dy: -58, delay: 0.4 },
-  { dx: 58, dy: -66, delay: 0.42 },
-  { dx: -74, dy: 8, delay: 0.44 },
-  { dx: 72, dy: -6, delay: 0.46 },
-  { dx: -28, dy: -84, delay: 0.48 },
-  { dx: 32, dy: -88, delay: 0.5 },
+  { dx: -62, dy: -58, delay: 0.26 },
+  { dx: 58, dy: -66, delay: 0.28 },
+  { dx: -74, dy: 8, delay: 0.3 },
+  { dx: 72, dy: -6, delay: 0.32 },
+  { dx: -28, dy: -84, delay: 0.34 },
+  { dx: 32, dy: -88, delay: 0.36 },
 ]
 
 export default function UnboxAnimation({ kind = 'card', count = 1, label = '', leaving = false }) {
@@ -54,7 +54,7 @@ export default function UnboxAnimation({ kind = 'card', count = 1, label = '', l
   return (
     <div
       aria-hidden
-      className={`pointer-events-none fixed inset-0 z-[75] grid place-items-center bg-[#fffaf3]/70 backdrop-blur-[1.5px] transition-all duration-200 ${
+      className={`pointer-events-none fixed inset-0 z-[75] grid place-items-center bg-[#fffaf3]/70 backdrop-blur-[1.5px] transition-all duration-150 ${
         leaving ? 'scale-[1.03] opacity-0' : 'scale-100 opacity-100'
       }`}
     >

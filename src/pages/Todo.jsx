@@ -13,6 +13,7 @@ import {
   listRoutines,
   listTasks,
   saveDayCheckin,
+  syncMonthCheckinRewards,
 } from '../lib/api'
 import { CHECKIN_ENERGY } from '../lib/constants'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
@@ -50,7 +51,7 @@ const dayLabel = (key) =>
   })
 
 export default function Todo() {
-  const { user, refreshProfile } = useAuth()
+  const { user, patchProfile } = useAuth()
   const [tasks, setTasks] = useState(() => peekCache(CACHE_KEYS.tasks) ?? [])
   const [routines, setRoutines] = useState(() => peekCache(CACHE_KEYS.routines) ?? [])
   const [logs, setLogs] = useState(() => peekCache(CACHE_KEYS.routineLogs) ?? [])
@@ -93,6 +94,8 @@ export default function Todo() {
   const energyRef = useRef(null)
   const energyNumberRef = useRef(null)
   const timersRef = useRef([])
+  const flightGainRef = useRef(0)
+  const checkinMutationRef = useRef(0)
   const [flight, setFlight] = useState(null)
   const [energyPulse, setEnergyPulse] = useState(false)
 
@@ -103,11 +106,51 @@ export default function Todo() {
     [],
   )
 
+  // 月度签到奖励：自动发放到我的 · 待拆，并把新物品同步进待拆缓存
+  const claimMonthRewards = useCallback(
+    async (month, count) => {
+      if (!user) return { granted: [], items: [] }
+      try {
+        const result = await syncMonthCheckinRewards(user.id, month, count)
+        if (Array.isArray(result.items) && result.items.length > 0) {
+          const cached = peekCache(CACHE_KEYS.shopItems)
+          if (Array.isArray(cached)) {
+            const known = new Set(cached.map((item) => item.id))
+            setCache(CACHE_KEYS.shopItems, [
+              ...cached,
+              ...result.items.filter((item) => !known.has(item.id)),
+            ])
+          }
+        }
+        return result
+      } catch (err) {
+        return { granted: [], items: [], error: err }
+      }
+    },
+    [user],
+  )
+
   const refresh = useCallback(async () => {
+    const currentKey = toKey(new Date())
+    const monthPrefixNow = currentKey.slice(0, 7)
+    const mutationToken = checkinMutationRef.current
     // 打卡单独兜底：表还没建时不该把整页拖垮，给一句能照做的提示
     const checkinsJob = refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins)
       .then((rows) => {
+        // 刷新期间本地刚打过卡，忽略这次旧结果，避免把乐观状态盖回去
+        if (checkinMutationRef.current !== mutationToken) return
         setCheckins(toCheckinMap(rows))
+        // 已经达到月度节点的打卡，打开页面时自动补发到待拆
+        const monthTotal = rows.filter((row) => row.day.startsWith(monthPrefixNow)).length
+        if (monthTotal >= 7) {
+          claimMonthRewards(monthPrefixNow, monthTotal).then((result) => {
+            if (result.granted?.length) {
+              setFlash('本月签到奖励已放入我的 · 待拆')
+            } else if (result.error?.message) {
+              setFlash(result.error.message)
+            }
+          })
+        }
       })
       .catch((err) => {
         if (checkinsHydratedRef.current) return
@@ -123,6 +166,7 @@ export default function Todo() {
 
     const ledgerJob = refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger)
       .then((ledger) => {
+        if (checkinMutationRef.current !== mutationToken) return
         setTotalEarned(earnedFromLedger(ledger))
       })
       .catch(() => {
@@ -141,7 +185,7 @@ export default function Todo() {
     setProjects(nextProjects)
 
     await Promise.all([checkinsJob, ledgerJob])
-  }, [])
+  }, [claimMonthRewards])
 
   useEffect(() => {
     refresh()
@@ -182,61 +226,144 @@ export default function Todo() {
     const distance = Math.hypot(dx, dy)
     const duration = Math.min(0.95, Math.max(0.55, distance / 1200))
 
+    flightGainRef.current = gain
     setFlight({ id: Date.now(), x: startX, y: startY, dx, dy, gain, duration })
   }
 
   function handleFlightEnd() {
     if (!flight) return
     const gain = flight.gain
+    flightGainRef.current = 0
     setFlight(null)
     settleEnergy(gain)
   }
 
+  // 回退乐观加的元气：飞行还没落地就直接取消飞行，已落地则把数字减回去
+  function revertEnergyGain(gain, { adjustProfile = true } = {}) {
+    if (flightGainRef.current > 0) {
+      flightGainRef.current = 0
+      setFlight(null)
+    } else {
+      setTotalEarned((prev) => Math.max(0, prev - gain))
+    }
+    if (adjustProfile) {
+      patchProfile((prev) => ({ energy: Math.max(0, (prev?.energy ?? 0) - gain) }))
+    }
+    const cachedLedger = peekCache(CACHE_KEYS.energyLedger)
+    if (Array.isArray(cachedLedger)) {
+      setCache(CACHE_KEYS.energyLedger, cachedLedger.slice(1))
+    }
+  }
+
   async function handleCheckin({ type, label, note }) {
     if (!user || saving) return
+    const previousInfo = checkins[todayKey]
+    const wasChecked = Boolean(previousInfo)
+    const optimisticRow = { type, label, note }
+    checkinMutationRef.current += 1
     setSaving(true)
 
+    // 先立刻更新界面：关弹窗、填格子、更新缓存、飞元气，不等网络
+    setCheckins((prev) => ({ ...prev, [todayKey]: optimisticRow }))
+    const cachedRows = peekCache(CACHE_KEYS.dayCheckins)
+    if (Array.isArray(cachedRows)) {
+      const nextRow = { day: todayKey, type, label: label || null, note: note || null }
+      const nextRows = cachedRows.some((row) => row.day === todayKey)
+        ? cachedRows.map((row) => (row.day === todayKey ? { ...row, ...nextRow } : row))
+        : [...cachedRows, nextRow].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+      setCache(CACHE_KEYS.dayCheckins, nextRows)
+    }
+    setSelectedKey(todayKey)
+    setModalOpen(false)
+
+    if (!wasChecked) {
+      patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + CHECKIN_ENERGY }))
+      const cachedLedger = peekCache(CACHE_KEYS.energyLedger)
+      if (Array.isArray(cachedLedger)) {
+        setCache(CACHE_KEYS.energyLedger, [
+          {
+            delta: CHECKIN_ENERGY,
+            reason: 'checkin',
+            note: '每日打卡',
+            created_at: new Date().toISOString(),
+          },
+          ...cachedLedger,
+        ])
+      }
+      flyEnergy(CHECKIN_ENERGY)
+      setFlash(`元气 +${CHECKIN_ENERGY}`)
+    } else {
+      setFlash('今天的手账换了一页')
+    }
+
     try {
-      const { created, energyGained } = await saveDayCheckin(user.id, {
+      const { created, energyGained, energy } = await saveDayCheckin(user.id, {
         day: todayKey,
         type,
         label,
         note,
       })
 
-      setCheckins((prev) => ({ ...prev, [todayKey]: { type, label, note } }))
-
-      // 同步更新缓存，切到其它页面时立刻看到最新打卡与元气流水
-      const cachedRows = peekCache(CACHE_KEYS.dayCheckins)
-      if (Array.isArray(cachedRows)) {
-        const nextRow = { day: todayKey, type, label: label || null, note: note || null }
-        const nextRows = cachedRows.some((row) => row.day === todayKey)
-          ? cachedRows.map((row) => (row.day === todayKey ? { ...row, ...nextRow } : row))
-          : [...cachedRows, nextRow].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
-        setCache(CACHE_KEYS.dayCheckins, nextRows)
+      if (typeof energy === 'number') {
+        // 用服务器真实值校准，避免多设备 / 重复提交时偏差
+        patchProfile(() => ({ energy }))
       }
-      if (created) {
-        const cachedLedger = peekCache(CACHE_KEYS.energyLedger)
-        if (Array.isArray(cachedLedger)) {
-          setCache(CACHE_KEYS.energyLedger, [
-            {
-              delta: energyGained,
-              reason: 'checkin',
-              note: '每日打卡',
-              created_at: new Date().toISOString(),
-            },
-            ...cachedLedger,
-          ])
+
+      if (!wasChecked && !created) {
+        // 服务端说今天其实已打过卡：服务器元气值已校准，只回退本地动画与累计数字
+        revertEnergyGain(CHECKIN_ENERGY, { adjustProfile: false })
+        setFlash('今天的手账换了一页')
+      } else if (!wasChecked && created) {
+        setFlash(`元气 +${energyGained}`)
+        // 月度签到节点奖励：达到节点就自动放进我的 · 待拆
+        const monthPrefixNow = todayKey.slice(0, 7)
+        const nextMonthCount =
+          Object.keys(checkins).filter((key) => key.startsWith(monthPrefixNow)).length + 1
+        if (nextMonthCount >= 7) {
+          claimMonthRewards(monthPrefixNow, nextMonthCount).then((result) => {
+            if (result.granted?.length) {
+              const labels = result.granted
+                .map((kind) => (kind === 'bag' ? '盲袋' : '盲卡'))
+                .join('、')
+              setFlash(`元气 +${energyGained} · 签到奖励${labels}已放入我的 · 待拆`)
+            } else if (result.error?.message) {
+              setFlash(`元气 +${energyGained} · ${result.error.message}`)
+            }
+          })
         }
       }
-
-      setSelectedKey(todayKey)
-      setModalOpen(false)
-      await refreshProfile()
-
-      if (created) flyEnergy(energyGained)
-      setFlash(created ? `元气 +${energyGained}` : '今天的手账换了一页')
     } catch (err) {
+      // 回退本次乐观更新
+      setCheckins((prev) => {
+        const next = { ...prev }
+        if (previousInfo) next[todayKey] = previousInfo
+        else delete next[todayKey]
+        return next
+      })
+      const cachedRowsNow = peekCache(CACHE_KEYS.dayCheckins)
+      if (Array.isArray(cachedRowsNow)) {
+        if (previousInfo) {
+          setCache(
+            CACHE_KEYS.dayCheckins,
+            cachedRowsNow.map((row) =>
+              row.day === todayKey
+                ? {
+                    day: todayKey,
+                    type: previousInfo.type,
+                    label: previousInfo.label || null,
+                    note: previousInfo.note || null,
+                  }
+                : row,
+            ),
+          )
+        } else {
+          setCache(
+            CACHE_KEYS.dayCheckins,
+            cachedRowsNow.filter((row) => row.day !== todayKey),
+          )
+        }
+      }
+      if (!wasChecked) revertEnergyGain(CHECKIN_ENERGY)
       setFlash(err.message)
     } finally {
       setSaving(false)

@@ -5,7 +5,7 @@ import ExploreLotteryPanel from '../components/ExploreLotteryPanel'
 import Toast from '../components/Toast'
 import { backgroundUrl } from '../lib/assets'
 import { exploreErrorMessage, loadExploreState } from '../lib/explore'
-import { exploreCacheKey, peekCache, refreshCache } from '../lib/cache'
+import { exploreCacheKey, peekCache, refreshCache, setCache } from '../lib/cache'
 import { toKey } from '../lib/checkin'
 import { GRID_DAILY_LIMIT } from '../data/explore'
 
@@ -198,6 +198,11 @@ export default function Explore() {
   const [selected, setSelected] = useState(() => pickSelected(cachedState))
   const hadStateRef = useRef(cachedState !== undefined)
   const touchedRef = useRef(false)
+  const stateRef = useRef({
+    grids: cachedState?.grids ?? [],
+    lottery: cachedState?.lottery ?? null,
+  })
+  const localMutationRef = useRef(0)
 
   const notify = useCallback((text) => setFlash(text), [])
 
@@ -208,11 +213,34 @@ export default function Explore() {
   }, [flash])
 
   const reload = useCallback(async () => {
+    const mutationToken = localMutationRef.current
     const state = await refreshCache(cacheKey, loadExploreState)
-    setGrids(state.grids)
-    setLottery(state.lottery)
+    const next = { grids: state.grids ?? [], lottery: state.lottery ?? null }
+    // 刷新期间本地刚刮开 / 打勾，忽略这次旧结果
+    if (localMutationRef.current !== mutationToken) return state
+    stateRef.current = next
+    setGrids(next.grids)
+    setLottery(next.lottery)
     return state
   }, [cacheKey])
+
+  // 局部乐观更新：改完立刻刷新界面并写回缓存，不等整份状态重新拉取
+  const applyState = useCallback(
+    (patch) => {
+      const prev = stateRef.current
+      const nextPatch = typeof patch === 'function' ? patch(prev) : patch
+      const next = {
+        grids: nextPatch.grids !== undefined ? nextPatch.grids : prev.grids,
+        lottery: nextPatch.lottery !== undefined ? nextPatch.lottery : prev.lottery,
+      }
+      localMutationRef.current += 1
+      stateRef.current = next
+      setGrids(next.grids)
+      setLottery(next.lottery)
+      setCache(cacheKey, { today: todayKey, grids: next.grids, lottery: next.lottery })
+    },
+    [cacheKey, todayKey],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -422,6 +450,7 @@ export default function Explore() {
                           <ExploreGridPanel
                             grids={grids}
                             reload={reload}
+                            applyState={applyState}
                             notify={notify}
                           />
                         </div>
@@ -435,6 +464,7 @@ export default function Explore() {
                           <ExploreLotteryPanel
                             lottery={lottery}
                             reload={reload}
+                            applyState={applyState}
                             notify={notify}
                           />
                         </div>

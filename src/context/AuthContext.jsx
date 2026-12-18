@@ -82,6 +82,15 @@ export function AuthProvider({ children }) {
     return row
   }, [session, isPreview])
 
+  // 本地先改资料（如乐观更新元气），不必等一次网络往返
+  const patchProfile = useCallback((patch) => {
+    setProfile((prev) => {
+      if (!prev) return prev
+      const next = typeof patch === 'function' ? patch(prev) : patch
+      return { ...prev, ...next }
+    })
+  }, [])
+
   const signIn = useCallback(
     async (email, password) => {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
@@ -123,6 +132,7 @@ export function AuthProvider({ children }) {
     signUp,
     signOut,
     refreshProfile,
+    patchProfile,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

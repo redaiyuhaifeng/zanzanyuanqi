@@ -187,7 +187,7 @@ export default function ScratchSurface({
     const cx = w / 2
     const cy = h / 2
     const maxRadius = Math.hypot(w / 2, h / 2) + 8
-    const duration = 180
+    const duration = 120
     const start = performance.now()
 
     return new Promise((resolve) => {
@@ -233,13 +233,13 @@ export default function ScratchSurface({
 
     if (cleared / total >= threshold) {
       lockedRef.current = true
-      clearRemaining().then(() => {
-        setClearing(true)
-        Promise.resolve(onReveal?.()).catch(() => {
-          lockedRef.current = false
-          setClearing(false)
-          paintFilm()
-        })
+      // 不等清膜动画结束，达到阈值就立刻揭晓并把覆膜淡出
+      setClearing(true)
+      clearRemaining()
+      Promise.resolve(onReveal?.()).catch(() => {
+        lockedRef.current = false
+        setClearing(false)
+        paintFilm()
       })
     }
   }

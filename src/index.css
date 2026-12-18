@@ -288,27 +288,27 @@
 }
 
 .unbox-stage {
-  animation: unbox-stage-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: unbox-stage-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .unbox-shake {
-  animation: unbox-shake 0.36s ease-in-out both;
+  animation: unbox-shake 0.24s ease-in-out both;
 }
 
 .unbox-piece-top {
-  animation: unbox-tear-top 0.46s cubic-bezier(0.32, 0, 0.67, 0) 0.36s both;
+  animation: unbox-tear-top 0.28s cubic-bezier(0.32, 0, 0.67, 0) 0.24s both;
 }
 
 .unbox-piece-body {
-  animation: unbox-tear-body 0.46s ease-out 0.36s both;
+  animation: unbox-tear-body 0.28s ease-out 0.24s both;
 }
 
 .unbox-glow {
-  animation: unbox-glow 0.72s ease-out 0.32s both;
+  animation: unbox-glow 0.5s ease-out 0.22s both;
 }
 
 .unbox-spark {
-  animation: unbox-spark 0.62s ease-out var(--delay, 0.4s) both;
+  animation: unbox-spark 0.45s ease-out var(--delay, 0.26s) both;
 }
 
 /* ---------- 彩票奖励区：刮开后立即结算的庆祝动效 ---------- */

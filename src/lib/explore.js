@@ -30,15 +30,17 @@ export function exploreErrorMessage(error) {
 }
 
 async function awardEnergy(userId, amount, note) {
-  const { error: ledgerError } = await supabase.from('energy_ledger').insert({
-    user_id: userId,
-    delta: amount,
-    reason: 'reward',
-    note,
-  })
-  if (ledgerError) throw ledgerError
+  const [ledgerResult, profile] = await Promise.all([
+    supabase.from('energy_ledger').insert({
+      user_id: userId,
+      delta: amount,
+      reason: 'reward',
+      note,
+    }),
+    getProfile(userId),
+  ])
+  if (ledgerResult.error) throw ledgerResult.error
 
-  const profile = await getProfile(userId)
   const energy = (profile?.energy ?? 0) + amount
   const { error: profileError } = await supabase
     .from('profiles')
@@ -222,36 +224,30 @@ export async function checkGridCell(userId, gridId, index) {
 
   const finishing = nextDone.length === GRID_CELLS
   const patch = finishing
-    ? { done: nextDone, status: 'done', completed_at: new Date().toISOString() }
+    ? {
+        done: nextDone,
+        status: 'done',
+        completed_at: new Date().toISOString(),
+        rewarded: true,
+      }
     : { done: nextDone }
 
-  const { data: updated, error } = await supabase
+  let updateQuery = supabase
     .from('explore_grids')
     .update(patch)
     .eq('id', gridId)
     .eq('status', 'active')
-    .select('*')
-    .maybeSingle()
+  if (finishing && !grid.rewarded) updateQuery = updateQuery.eq('rewarded', false)
+
+  const { data: updated, error } = await updateQuery.select('*').maybeSingle()
   if (error) throw error
   if (!updated) throw new Error('这张九宫格状态已变化，请刷新后再试')
-  if (!finishing) return { grid: updated, energyReward: 0 }
+  if (!finishing) return { grid: updated, energyReward: 0, energy: null }
+  if (grid.rewarded) return { grid: updated, energyReward: 0, energy: null }
 
-  // 先抢占发奖标记，保证同一张不会重复发元气
-  const { data: claimed, error: claimError } = await supabase
-    .from('explore_grids')
-    .update({ rewarded: true })
-    .eq('id', gridId)
-    .eq('rewarded', false)
-    .select('id')
-  if (claimError) throw claimError
-
-  if (claimed && claimed.length > 0) {
-    const amount = updated.reward || GRID_REWARD
-    await awardEnergy(userId, amount, '九宫格完成')
-    return { grid: { ...updated, rewarded: true }, energyReward: amount }
-  }
-
-  return { grid: updated, energyReward: 0 }
+  const amount = updated.reward || GRID_REWARD
+  const energy = await awardEnergy(userId, amount, '九宫格完成')
+  return { grid: updated, energyReward: amount, energy }
 }
 
 // ---------------- 任意彩票 ----------------
@@ -335,6 +331,7 @@ export async function settleLottery(userId, lotteryId) {
       energyReward: lottery.reward_energy || 0,
       multiplier: lottery.reward_multiplier || luckyMultiplier(storedHits),
       hits: storedHits,
+      energy: null,
     }
   }
   if (lottery.status !== 'active') throw new Error('这张彩票已经结束了')
@@ -376,9 +373,10 @@ export async function settleLottery(userId, lotteryId) {
       energyReward: current.reward_energy || 0,
       multiplier: current.reward_multiplier || luckyMultiplier(storedHits),
       hits: storedHits,
+      energy: null,
     }
   }
 
-  await awardEnergy(userId, reward, '任意彩票奖励')
-  return { lottery: updated, energyReward: reward, multiplier, hits }
+  const energy = await awardEnergy(userId, reward, '任意彩票奖励')
+  return { lottery: updated, energyReward: reward, multiplier, hits, energy }
 }

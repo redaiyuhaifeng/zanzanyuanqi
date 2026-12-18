@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ConfirmDialog from './ConfirmDialog'
 import ScratchSurface from './ScratchSurface'
 import { useAuth } from '../context/AuthContext'
@@ -121,16 +121,46 @@ function GridConfirmDialog({ open, scratchMode, onToggle, busy, onClose, onConfi
   )
 }
 
-export default function ExploreGridPanel({ grids, reload, notify }) {
-  const { user, refreshProfile } = useAuth()
+export default function ExploreGridPanel({ grids, reload, applyState, notify }) {
+  const { user, patchProfile } = useAuth()
   const [draft, setDraft] = useState(() => Array(GRID_CELLS).fill(''))
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [scratchMode, setScratchMode] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [busyCell, setBusyCell] = useState(null)
+  const [busyCell] = useState(null)
   const [abandonTarget, setAbandonTarget] = useState(null)
   const [abandoning, setAbandoning] = useState(false)
   const [justFinished, setJustFinished] = useState(null)
+
+  const gridsRef = useRef(grids)
+  gridsRef.current = grids
+  const queueRef = useRef(Promise.resolve())
+  const pendingRef = useRef(0)
+
+  const applyGrids = useCallback(
+    (updater) => {
+      const current = gridsRef.current
+      const next = typeof updater === 'function' ? updater(current) : updater
+      gridsRef.current = next
+      applyState({ grids: next })
+    },
+    [applyState],
+  )
+
+  // 发奖 / 打勾等写库按顺序执行，界面已经先动起来
+  const enqueue = useCallback((task) => {
+    pendingRef.current += 1
+    const run = queueRef.current.then(task, task)
+    queueRef.current = run
+      .then(
+        () => {},
+        () => {},
+      )
+      .finally(() => {
+        pendingRef.current -= 1
+      })
+    return run
+  }, [])
 
   const activeGrid = grids.find((grid) => grid.status === 'active') || null
   const doneGrids = grids.filter((grid) => grid.status === 'done')
@@ -178,11 +208,11 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
     setCreating(true)
     try {
       const cleaned = draft.map((cell) => cell.trim())
-      await createGrid(user.id, cleaned, scratchMode)
+      const created = await createGrid(user.id, cleaned, scratchMode)
+      applyGrids((prev) => [...prev, created])
       setConfirmOpen(false)
       setJustFinished(null)
       setDraft(Array(GRID_CELLS).fill(''))
-      await reload()
       notify(scratchMode ? '刮刮乐九宫格已生成，开始刮开吧' : '九宫格已生成，加油完成吧')
     } catch (err) {
       notify(exploreErrorMessage(err))
@@ -191,47 +221,107 @@ export default function ExploreGridPanel({ grids, reload, notify }) {
     }
   }
 
-  async function handleCheck(index) {
-    if (!user || !displayGrid || !isActive || busyCell !== null) return
-    if (isScratch && !revealedList.includes(index)) return
-    setBusyCell(index)
-    try {
-      const result = await checkGridCell(user.id, displayGrid.id, index)
-      await reload()
-      if (result.energyReward > 0) {
-        setJustFinished(result.grid)
-        await refreshProfile()
-        notify(`九宫格全部完成，元气 +${result.energyReward}`)
-      }
-    } catch (err) {
-      notify(exploreErrorMessage(err))
-    } finally {
-      setBusyCell(null)
-    }
+  function replaceGrid(target) {
+    applyGrids((prev) => prev.map((grid) => (grid.id === target.id ? target : grid)))
   }
 
-  async function handleReveal(index) {
-    if (!displayGrid || busyCell !== null) return
-    setBusyCell(index)
-    try {
-      await revealGridCell(displayGrid.id, index)
-      await reload()
-    } catch (err) {
-      notify(exploreErrorMessage(err))
-      throw err
-    } finally {
-      setBusyCell(null)
+  function handleCheck(index) {
+    if (!user || !displayGrid) return
+    const active = gridsRef.current.find((grid) => grid.id === displayGrid.id)
+    if (!active || active.status !== 'active') return
+
+    const revealed = Array.isArray(active.revealed) ? active.revealed : []
+    const done = Array.isArray(active.done) ? active.done : []
+    const isScratchNow = active.mode === 'scratch'
+    if (isScratchNow) {
+      if (!revealed.includes(index) || done.includes(index)) return
     }
+
+    let nextDone
+    if (isScratchNow) {
+      nextDone = [...done, index].sort((a, b) => a - b)
+    } else if (done.includes(index)) {
+      nextDone = done.filter((item) => item !== index)
+    } else {
+      nextDone = [...done, index].sort((a, b) => a - b)
+    }
+
+    const finishing = nextDone.length === GRID_CELLS
+    const reward = active.reward || GRID_REWARD
+    const optimistic = finishing
+      ? {
+          ...active,
+          done: nextDone,
+          status: 'done',
+          completed_at: new Date().toISOString(),
+          rewarded: true,
+        }
+      : { ...active, done: nextDone }
+
+    replaceGrid(optimistic)
+    if (finishing) {
+      setJustFinished(optimistic)
+      patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + reward }))
+      notify(`九宫格全部完成，元气 +${reward}`)
+    }
+
+    enqueue(async () => {
+      try {
+        const result = await checkGridCell(user.id, active.id, index)
+        if (result.energyReward > 0) {
+          setJustFinished(result.grid)
+          if (pendingRef.current <= 1) replaceGrid(result.grid)
+        } else if (finishing) {
+          patchProfile((prev) => ({ energy: Math.max(0, (prev?.energy ?? 0) - reward) }))
+          setJustFinished(result.grid)
+          if (pendingRef.current <= 1) replaceGrid(result.grid)
+        } else if (pendingRef.current <= 1) {
+          replaceGrid(result.grid)
+        }
+      } catch (err) {
+        notify(exploreErrorMessage(err))
+        if (finishing) {
+          patchProfile((prev) => ({ energy: Math.max(0, (prev?.energy ?? 0) - reward) }))
+          setJustFinished(null)
+        }
+        reload().catch(() => {})
+      }
+    })
+  }
+
+  function handleReveal(index) {
+    const active = gridsRef.current.find((grid) => grid.id === displayGrid?.id)
+    if (!active || active.status !== 'active') return Promise.resolve()
+    const revealed = Array.isArray(active.revealed) ? active.revealed : []
+    if (revealed.includes(index)) return Promise.resolve()
+    const optimistic = {
+      ...active,
+      revealed: [...revealed, index].sort((a, b) => a - b),
+    }
+
+    // 先把内容露出来，不等网络
+    replaceGrid(optimistic)
+
+    return enqueue(async () => {
+      try {
+        const updated = await revealGridCell(active.id, index)
+        if (pendingRef.current <= 1) replaceGrid(updated)
+      } catch (err) {
+        notify(exploreErrorMessage(err))
+        reload().catch(() => {})
+        throw err
+      }
+    })
   }
 
   async function handleAbandon() {
     if (!abandonTarget || abandoning) return
     setAbandoning(true)
     try {
-      await abandonGrid(abandonTarget.id)
+      const updated = await abandonGrid(abandonTarget.id)
+      replaceGrid(updated)
       setAbandonTarget(null)
       setJustFinished(null)
-      await reload()
       notify('已放弃这张九宫格，今日次数仍已占用')
     } catch (err) {
       notify(exploreErrorMessage(err))
