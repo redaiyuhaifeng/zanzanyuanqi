@@ -9,8 +9,10 @@
 import { IS_PREVIEW_SNAPSHOT, previewSiteRoot } from './preview'
 
 // 本地是 '/'，GitHub Pages 是 '/zanzanyuanqi/'，统一走 BASE_URL 才不会部署后 404；
-// 独立预览快照固定部署在 /preview/ 下，图片仍从主站根路径取
-const BASE = IS_PREVIEW_SNAPSHOT ? previewSiteRoot() : import.meta.env.BASE_URL
+// 独立预览快照自带一份美术资源，从 /preview/美术/ 读取
+const BASE = IS_PREVIEW_SNAPSHOT
+  ? previewSiteRoot() + 'preview/'
+  : import.meta.env.BASE_URL
 
 export const ART_DIR = '美术'
 
