@@ -85,20 +85,23 @@ export function previewGachaRecords() {
 
 export function previewCollectionRecords() {
   const records = []
-  CARDS.forEach((card, index) => {
-    records.push({
-      id: `demo-record-card-${index}`,
-      user_id: PREVIEW_USER_ID,
-      item_type: 'card',
-      item_id: card.id,
-      quality: card.quality || 'normal',
-      points: collectionPoints('card', card.quality || 'normal', false),
-      is_duplicate: false,
-      source: 'gacha',
-      created_at: stamp(index + 1),
+  // 预览只给少量展品：两张普通卡牌、一枚徽章、一个手办，避免一次渲染全部藏品
+  CARDS.filter((card) => (card.quality || 'normal') === 'normal')
+    .slice(0, 2)
+    .forEach((card, index) => {
+      records.push({
+        id: `demo-record-card-${index}`,
+        user_id: PREVIEW_USER_ID,
+        item_type: 'card',
+        item_id: card.id,
+        quality: 'normal',
+        points: collectionPoints('card', 'normal', false),
+        is_duplicate: false,
+        source: 'gacha',
+        created_at: stamp(index + 1),
+      })
     })
-  })
-  BADGES.forEach((badge, index) => {
+  BADGES.slice(0, 1).forEach((badge, index) => {
     records.push({
       id: `demo-record-badge-${index}`,
       user_id: PREVIEW_USER_ID,
@@ -111,7 +114,7 @@ export function previewCollectionRecords() {
       created_at: stamp(index + 30),
     })
   })
-  FIGURE_SERIES.items.forEach((figure, index) => {
+  FIGURE_SERIES.items.slice(0, 1).forEach((figure, index) => {
     records.push({
       id: `demo-record-figure-${index}`,
       user_id: PREVIEW_USER_ID,
