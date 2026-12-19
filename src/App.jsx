@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import NavBar from './components/NavBar'
 import { useAuth } from './context/AuthContext'
@@ -6,15 +6,13 @@ import { usePreview } from './context/PreviewContext'
 import { warmUpApp } from './lib/preload'
 import Login from './pages/Login'
 import Today from './pages/Today'
-
-// 首屏只加载登录与封面；其余模块进入时再按需下载对应代码
-const Todo = lazy(() => import('./pages/Todo'))
-const Goals = lazy(() => import('./pages/Goals'))
-const Showroom = lazy(() => import('./pages/Showroom'))
-const Explore = lazy(() => import('./pages/Explore'))
-const Stats = lazy(() => import('./pages/Stats'))
-const Canvas = lazy(() => import('./pages/Canvas'))
-const Admin = lazy(() => import('./pages/Admin'))
+import Todo from './pages/Todo'
+import Goals from './pages/Goals'
+import Showroom from './pages/Showroom'
+import Explore from './pages/Explore'
+import Stats from './pages/Stats'
+import Canvas from './pages/Canvas'
+import Admin from './pages/Admin'
 
 function Splash() {
   return (
@@ -24,19 +22,6 @@ function Splash() {
           ☀
         </span>
         <p className="text-sm text-ink-soft">正在唤醒元气…</p>
-      </div>
-    </div>
-  )
-}
-
-function PageLoading() {
-  return (
-    <div className="grid min-h-[55vh] place-items-center">
-      <div className="flex flex-col items-center gap-2">
-        <span className="grid h-10 w-10 animate-float place-items-center rounded-2xl bg-sun text-lg text-white">
-          ☀
-        </span>
-        <p className="text-xs text-ink-soft">正在加载…</p>
       </div>
     </div>
   )
@@ -78,9 +63,7 @@ function ProtectedLayout() {
       <NavBar />
       {fullBleed ? (
         <main className="w-full">
-          <Suspense fallback={<PageLoading />}>
-            <Outlet />
-          </Suspense>
+          <Outlet />
         </main>
       ) : (
         <main
@@ -88,9 +71,7 @@ function ProtectedLayout() {
             wide ? 'max-w-[1240px]' : 'max-w-5xl'
           }`}
         >
-          <Suspense fallback={<PageLoading />}>
-            <Outlet />
-          </Suspense>
+          <Outlet />
         </main>
       )}
     </>

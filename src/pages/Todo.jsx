@@ -19,7 +19,6 @@ import { GUARDIAN_DAILY_BONUS, isGuardian } from '../lib/membership'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
 import { INNER_BACKGROUND_URL } from '../lib/assets'
 import {
-  CACHE_FRESH_MS,
   CACHE_KEYS,
   hasCache,
   peekCache,
@@ -134,9 +133,8 @@ export default function Todo() {
     const currentKey = toKey(new Date())
     const monthPrefixNow = currentKey.slice(0, 7)
     const mutationToken = checkinMutationRef.current
-    const options = { maxAge: CACHE_FRESH_MS }
     // 打卡单独兜底：表还没建时不该把整页拖垮，给一句能照做的提示
-    const checkinsJob = refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins, options)
+    const checkinsJob = refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins)
       .then((rows) => {
         // 刷新期间本地刚打过卡，忽略这次旧结果，避免把乐观状态盖回去
         if (checkinMutationRef.current !== mutationToken) return
@@ -165,7 +163,7 @@ export default function Todo() {
         setCheckinsLoading(false)
       })
 
-    const ledgerJob = refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger, options)
+    const ledgerJob = refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger)
       .then((ledger) => {
         if (checkinMutationRef.current !== mutationToken) return
         setTotalEarned(earnedFromLedger(ledger))
@@ -175,9 +173,9 @@ export default function Todo() {
       })
 
     const [nextRoutines, nextLogs, nextProjects] = await Promise.all([
-      refreshCache(CACHE_KEYS.routines, listRoutines, options),
-      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs, options),
-      refreshCache(CACHE_KEYS.projects, listProjects, options),
+      refreshCache(CACHE_KEYS.routines, listRoutines),
+      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
+      refreshCache(CACHE_KEYS.projects, listProjects),
     ])
     setRoutines(nextRoutines)
     setLogs(nextLogs)

@@ -16,7 +16,7 @@ import {
 } from '../data/collection'
 import { listCollectionRecords } from '../lib/api'
 import { INNER_BACKGROUND_URL, figureFrames, preloadImage } from '../lib/assets'
-import { CACHE_FRESH_MS, CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
+import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
 import { figureKeyframeUrls, preloadImages, whenIdle } from '../lib/preload'
 
 function EmptyRoom() {
@@ -39,9 +39,7 @@ export default function Showroom() {
   const progressTimerRef = useRef(null)
 
   const load = useCallback(async () => {
-    const next = await refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords, {
-      maxAge: CACHE_FRESH_MS,
-    })
+    const next = await refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords)
     setRecords(next)
   }, [])
 

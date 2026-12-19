@@ -15,7 +15,7 @@ import {
 } from '../lib/api'
 import { totalEnergyEarned } from '../lib/stats'
 import { INNER_BACKGROUND_URL } from '../lib/assets'
-import { CACHE_FRESH_MS, CACHE_KEYS, hasCache, peekCache, refreshCache, setCache } from '../lib/cache'
+import { CACHE_KEYS, hasCache, peekCache, refreshCache, setCache } from '../lib/cache'
 import { CARDS } from '../data/cards'
 import { BADGES, FIGURE_SERIES, LEVEL_TITLE, collectionLevel } from '../data/collection'
 
@@ -335,7 +335,6 @@ export default function Stats() {
 
   const load = useCallback(async () => {
     const mutationToken = statsMutationRef.current
-    const options = { maxAge: CACHE_FRESH_MS }
     const [
       nextDayCheckins,
       nextLedger,
@@ -345,13 +344,13 @@ export default function Stats() {
       nextRecords,
       nextShopItems,
     ] = await Promise.all([
-      refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins, options),
-      refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger, options),
-      refreshCache(CACHE_KEYS.routines, listRoutines, options),
-      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs, options),
-      refreshCache(CACHE_KEYS.projects, listProjects, options),
-      refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords, options),
-      refreshCache(CACHE_KEYS.shopItems, listShopItems, options),
+      refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins),
+      refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger),
+      refreshCache(CACHE_KEYS.routines, listRoutines),
+      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
+      refreshCache(CACHE_KEYS.projects, listProjects),
+      refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords),
+      refreshCache(CACHE_KEYS.shopItems, listShopItems),
     ])
     // 刷新期间刚拆过待拆物品，别用旧列表盖掉最新结果
     if (statsMutationRef.current !== mutationToken) return
