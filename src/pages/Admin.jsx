@@ -364,12 +364,6 @@ function DetailModal({ userId, onClose, onChanged }) {
                     {usage?.canvas_enabled ? '已开启' : '未开启'}
                   </span>
                 </p>
-                <p>
-                  专属福利：
-                  <span className="font-medium text-ink">
-                    已获得 {usage?.benefits_count ?? 0} 项
-                  </span>
-                </p>
               </div>
             </div>
 

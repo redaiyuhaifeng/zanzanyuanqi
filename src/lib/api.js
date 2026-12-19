@@ -357,20 +357,6 @@ export async function getTodayBonusClaimed(userId) {
   return Boolean(data)
 }
 
-export async function listMemberBenefits() {
-  if (isPreviewActive()) return []
-  const { data, error } = await supabase
-    .from('member_benefits')
-    .select('benefit_key, granted_at, meta')
-    .order('granted_at', { ascending: false })
-
-  if (error) {
-    if (error.code === '42P01' || /does not exist/i.test(error.message || '')) return []
-    throw error
-  }
-  return data ?? []
-}
-
 function monthDaysOf(month) {
   const [year, monthIndex] = month.split('-').map(Number)
   if (!year || !monthIndex) return 0

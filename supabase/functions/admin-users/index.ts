@@ -216,14 +216,9 @@ async function handleDetail(admin, payload) {
   if (!isUuid(userId)) return fail('用户 ID 不正确', 400)
 
   const today = todayShanghai()
-  const [profileRes, authRes, benefitsRes, auditsRes] = await Promise.all([
+  const [profileRes, authRes, auditsRes] = await Promise.all([
     admin.from('profiles').select(PROFILE_FIELDS).eq('id', userId).maybeSingle(),
     admin.auth.admin.getUserById(userId),
-    admin
-      .from('member_benefits')
-      .select('benefit_key, granted_at, meta')
-      .eq('user_id', userId)
-      .order('granted_at', { ascending: false }),
     admin
       .from('membership_audit')
       .select('id, action, operator, source, note, created_at')
@@ -234,7 +229,6 @@ async function handleDetail(admin, payload) {
 
   if (profileRes.error) throw profileRes.error
   if (authRes.error) throw authRes.error
-  if (benefitsRes.error) throw benefitsRes.error
   if (auditsRes.error) throw auditsRes.error
 
   const authUser = authRes.data?.user || null
@@ -261,9 +255,7 @@ async function handleDetail(admin, payload) {
     usage: {
       ...usageFields(row, bonusClaimed, aiUsed),
       canvas_enabled: isMember,
-      benefits_count: (benefitsRes.data || []).length,
     },
-    benefits: benefitsRes.data || [],
     audits: auditsRes.data || [],
   }
 }

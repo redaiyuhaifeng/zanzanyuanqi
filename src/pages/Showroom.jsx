@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ArtLightbox from '../components/ArtLightbox'
 import BadgeSlot from '../components/BadgeSlot'
 import FigureStage from '../components/FigureStage'
-import GuardianPerks from '../components/GuardianPerks'
 import ShowroomCard from '../components/ShowroomCard'
 import ShopModal from '../components/ShopModal'
 import Toast from '../components/Toast'
@@ -341,8 +340,6 @@ export default function Showroom() {
               </>
             ))}
         </section>
-
-        <GuardianPerks />
 
         {loading && <p className="text-sm text-ink-soft">正在读取…</p>}
 

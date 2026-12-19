@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { getTodayAiUsage, getTodayBonusClaimed, listMemberBenefits } from '../lib/api'
+import { getTodayAiUsage, getTodayBonusClaimed } from '../lib/api'
 import {
   GUARDIAN_BENEFITS,
   aiLimitOf,
@@ -8,19 +8,6 @@ import {
   sourceLabel,
   tierLabel,
 } from '../lib/membership'
-
-function formatTime(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 function formatDate(value) {
   if (!value) return '—'
@@ -40,7 +27,6 @@ export default function MembershipCenter() {
 
   const [aiUsed, setAiUsed] = useState(null)
   const [bonusClaimed, setBonusClaimed] = useState(null)
-  const [benefits, setBenefits] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -53,13 +39,11 @@ export default function MembershipCenter() {
     Promise.all([
       getTodayAiUsage(user.id).catch(() => null),
       getTodayBonusClaimed(user.id).catch(() => null),
-      listMemberBenefits().catch(() => []),
     ])
-      .then(([used, claimed, rows]) => {
+      .then(([used, claimed]) => {
         if (cancelled) return
         setAiUsed(typeof used === 'number' ? used : null)
         setBonusClaimed(claimed === null ? null : Boolean(claimed))
-        setBenefits(Array.isArray(rows) ? rows : [])
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -87,7 +71,6 @@ export default function MembershipCenter() {
       : remaining === null
         ? '—'
         : `今日剩余 ${remaining}/${limit}`,
-    perks: loading ? '读取中…' : `已获得 ${benefits.length} 项`,
     lifetime: guardian ? '已生效 · 长期有效' : '开通后长期有效',
   }
 
@@ -160,59 +143,6 @@ export default function MembershipCenter() {
             ))}
           </ul>
         </div>
-      </section>
-
-      <section className="rounded-3xl border border-line bg-white p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-medium">守护者专属</h2>
-          <p className="text-xs text-ink-soft">不定期发放，具体以实际为准</p>
-        </div>
-        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-          专属徽章、卡背、主题、周报等福利会不定期出现在这里，不承诺固定频率。
-        </p>
-
-        {benefits.length === 0 ? (
-          <div className="mt-4 rounded-2xl border border-dashed border-line bg-cream/50 px-4 py-7 text-center">
-            <span className="mx-auto grid h-10 w-10 place-items-center rounded-full bg-sun-soft text-base">
-              🎁
-            </span>
-            <p className="mt-2 text-xs leading-relaxed text-ink-soft">
-              {guardian
-                ? '还没有已获得的专属福利，不定期的小惊喜会出现在这里。'
-                : '拥有守护者身份后，已获得的专属福利会展示在这里。'}
-            </p>
-          </div>
-        ) : (
-          <ul className="mt-4 space-y-2.5">
-            {benefits.map((benefit) => {
-              const title =
-                benefit?.meta?.title || benefit?.meta?.name || benefit?.benefit_key || '专属福利'
-              const desc = benefit?.meta?.desc || benefit?.meta?.description || ''
-              const category = benefit?.meta?.category || benefit?.meta?.type || ''
-              return (
-                <li
-                  key={benefit.benefit_key}
-                  className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-line/70 bg-[#fffdf7] px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink">
-                      {title}
-                      {category && (
-                        <span className="ml-2 rounded-full bg-sun-soft/70 px-2 py-0.5 text-[10px] text-[#a3611c]">
-                          {category}
-                        </span>
-                      )}
-                    </p>
-                    {desc && <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{desc}</p>}
-                  </div>
-                  <span className="shrink-0 text-[11px] text-ink-soft">
-                    {formatTime(benefit.granted_at)}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-        )}
       </section>
     </div>
   )

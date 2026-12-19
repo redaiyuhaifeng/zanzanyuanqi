@@ -33,11 +33,6 @@ export const GUARDIAN_BENEFITS = [
     desc: '每天可使用 5 次「小元帮我拆」（元气旅人每天 1 次）。',
   },
   {
-    key: 'perks',
-    title: '不定期专属福利',
-    desc: '守护者专属徽章、卡背、主题、周报等，发放时间与内容以实际为准。',
-  },
-  {
     key: 'lifetime',
     title: '买断制 · 长期有效',
     desc: '一次开通长期有效，不自动过期、不自动降级。',
