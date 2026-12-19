@@ -11,9 +11,6 @@ export default function ArtLightbox({
   views = [],
 }) {
   const frameRef = useRef(null)
-  const stageRef = useRef(null)
-  const rafRef = useRef(0)
-  const pointRef = useRef(null)
 
   useEffect(() => {
     if (!open) return undefined
@@ -44,18 +41,6 @@ export default function ArtLightbox({
     }
   }, [open, onClose])
 
-  useEffect(() => {
-    if (!open) {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = 0
-      pointRef.current = null
-    }
-    return () => {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = 0
-    }
-  }, [open])
-
   const isFigure = kind === 'figure'
   if (!open) return null
   if (!isFigure && !src) return null
@@ -64,17 +49,27 @@ export default function ArtLightbox({
   // 徽章是个圆盘，转得明显一点才看得出立体；卡面还是收着，避免晃眼
   const limit = isBadge ? 16 : 9
 
-  // 鼠标坐标合并到每帧更新一次，只改 CSS 变量，不触发 React 重渲染；
-  // 测量未倾斜的外层容器，避免读倾斜后的包围盒产生抖动
-  function applyPoint() {
-    rafRef.current = 0
-    const point = pointRef.current
-    const el = frameRef.current
-    const rect = stageRef.current?.getBoundingClientRect()
-    if (!point || !el || !rect || !rect.width || !rect.height) return
+  // 高光层整体套一层遮罩：遮罩尺寸跟图片框完全一致，光才只落在画面本身，
+  // 不会因为反光条比画面更宽而在图外露出发白的方块
+  const maskStyle = {
+    maskImage: `url("${src}")`,
+    maskRepeat: 'no-repeat',
+    maskSize: '100% 100%',
+    maskPosition: 'center',
+    WebkitMaskImage: `url("${src}")`,
+    WebkitMaskRepeat: 'no-repeat',
+    WebkitMaskSize: '100% 100%',
+    WebkitMaskPosition: 'center',
+  }
 
-    const px = Math.min(0.5, Math.max(-0.5, (point.x - rect.left) / rect.width - 0.5))
-    const py = Math.min(0.5, Math.max(-0.5, (point.y - rect.top) / rect.height - 0.5))
+  // 大图上倾斜幅度收小一点，避免晃眼；同时把鼠标偏离中心的像素量记下来，
+  // 徽章的投影靠它朝反方向挪，看起来才像一块浮起来的圆牌
+  function handleMove(event) {
+    const el = frameRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const px = (event.clientX - rect.left) / rect.width - 0.5
+    const py = (event.clientY - rect.top) / rect.height - 0.5
     el.style.setProperty('--tilt-x', `${(-py * limit).toFixed(2)}deg`)
     el.style.setProperty('--tilt-y', `${(px * limit).toFixed(2)}deg`)
     el.style.setProperty('--shift-x', `${(px * 22).toFixed(1)}px`)
@@ -83,31 +78,9 @@ export default function ArtLightbox({
     el.style.setProperty('--shine-y', `${((py + 0.5) * 100).toFixed(1)}%`)
   }
 
-  function handleEnter() {
-    const el = frameRef.current
-    if (!el) return
-    // 鼠标移动期间关闭倾斜过渡，让高光和倾斜立即跟手；离开时再平滑回正
-    el.style.transitionDuration = '0ms'
-  }
-
-  function handleMove(event) {
-    const el = frameRef.current
-    if (!el) return
-    if (el.style.transitionDuration !== '0ms') el.style.transitionDuration = '0ms'
-    pointRef.current = { x: event.clientX, y: event.clientY }
-    if (rafRef.current) return
-    rafRef.current = requestAnimationFrame(applyPoint)
-  }
-
   function handleLeave() {
     const el = frameRef.current
     if (!el) return
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = 0
-    }
-    pointRef.current = null
-    el.style.transitionDuration = ''
     el.style.setProperty('--tilt-x', '0deg')
     el.style.setProperty('--tilt-y', '0deg')
     el.style.setProperty('--shift-x', '0px')
@@ -119,7 +92,7 @@ export default function ArtLightbox({
       <div
         onClick={onClose}
         aria-hidden
-        className="absolute inset-0 bg-[#3a2e28]/55"
+        className="absolute inset-0 bg-[#3a2e28]/45 backdrop-blur-[2px]"
       />
 
       <div
@@ -131,102 +104,86 @@ export default function ArtLightbox({
         {isFigure ? (
           <FigureSpin views={views} name={name} />
         ) : (
-          <div ref={stageRef} className="relative">
-            {/* 徽章投影单独用一层柔和径向阴影，不跟着每帧重算 drop-shadow */}
+        <div
+          ref={frameRef}
+          onMouseMove={handleMove}
+          onMouseLeave={handleLeave}
+          className={[
+            'group relative rounded-[18px] will-change-transform',
+            isBadge
+              ? 'transition-[transform,filter] duration-100 ease-out'
+              : 'drop-shadow-[0_28px_44px_rgba(38,26,18,0.55)] transition-transform duration-200 ease-out',
+          ].join(' ')}
+          style={{
+            // 徽章额外抬到画面前方（translateZ），配合下面的动态投影，才不像一张平贴的纸
+            transform: isBadge
+              ? 'rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateZ(26px)'
+              : 'rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg))',
+            transformStyle: 'preserve-3d',
+            filter: isBadge
+              ? 'drop-shadow(calc(var(--shift-x, 0px) * -1.15) calc(26px + var(--shift-y, 0px) * -1) 34px rgba(38, 26, 18, 0.5))'
+              : undefined,
+          }}
+        >
+          <img
+            src={src}
+            alt={name}
+            draggable={false}
+            className={[
+              'block h-auto w-auto select-none object-contain',
+              kind === 'badge'
+                ? 'max-h-[70vh] max-w-[76vw] sm:max-h-[74vh] sm:max-w-[420px]'
+                : 'max-h-[78vh] max-w-[86vw] sm:max-w-[520px]',
+            ].join(' ')}
+          />
+
+          {/* 高光只落在画面本身：两层光都装在这个带遮罩的框里 */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+            style={maskStyle}
+          >
+            {/* 徽章先叠一层「圆盘感」：左上有一点点受光、靠边一圈压暗，
+                转到斜角时边缘的明暗差会跟着动，看着才像有弧度的金属牌 */}
             {isBadge && (
               <span
-                aria-hidden
-                className="pointer-events-none absolute inset-[7%] rounded-full"
+                className="absolute inset-0"
                 style={{
-                  background:
-                    'radial-gradient(ellipse at center, rgba(38,26,18,0.52), rgba(38,26,18,0) 68%)',
-                  transform:
-                    'translate3d(calc(var(--shift-x, 0px) * -1.15), calc(var(--shift-y, 0px) * -1 + 18px), 0)',
-                  willChange: 'transform',
+                  background: [
+                    'radial-gradient(circle at 32% 26%, rgba(255,255,255,0.2), rgba(255,255,255,0) 44%)',
+                    'radial-gradient(circle at 50% 50%, rgba(58,36,18,0) 62%, rgba(58,36,18,0.28) 100%)',
+                  ].join(', '),
                 }}
               />
             )}
 
-            <div
-              ref={frameRef}
-              onPointerEnter={handleEnter}
-              onPointerMove={handleMove}
-              onPointerLeave={handleLeave}
-              className={[
-                'group relative z-10 overflow-hidden will-change-transform',
-                'transition-transform duration-200 ease-out',
-                isBadge
-                  ? 'rounded-full'
-                  : 'rounded-[18px] shadow-[0_28px_44px_rgba(38,26,18,0.55)]',
-              ].join(' ')}
+            {/* 跟着鼠标走的高光 */}
+            <span
+              className="absolute inset-0 opacity-0 group-hover:opacity-100"
               style={{
-                // 徽章额外抬到画面前方（translateZ），配合下面的动态投影，才不像一张平贴的纸
-                transform: isBadge
-                  ? 'rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateZ(26px)'
-                  : 'rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg))',
+                background:
+                  'radial-gradient(circle at var(--shine-x, 50%) var(--shine-y, 50%), rgba(255,255,255,0.42), rgba(255,255,255,0) 52%)',
               }}
-            >
-              <img
-                src={src}
-                alt={name}
-                draggable={false}
-                className={[
-                  'block h-auto w-auto select-none object-contain',
-                  isBadge
-                    ? 'max-h-[70vh] max-w-[76vw] sm:max-h-[74vh] sm:max-w-[420px]'
-                    : 'max-h-[78vh] max-w-[86vw] sm:max-w-[520px]',
-                ].join(' ')}
-              />
+            />
 
-              {/* 高光直接裁剪在圆角/圆形画面里，不再用整张图的 alpha 遮罩，
-                  避免每帧重算大尺寸 mask-image 和额外加载遮罩图 */}
-              <span
-                aria-hidden
-                className={`pointer-events-none absolute inset-0 overflow-hidden ${
-                  isBadge ? 'rounded-full' : 'rounded-[18px]'
-                }`}
-              >
-                {/* 徽章先叠一层「圆盘感」：左上有一点点受光、靠边一圈压暗 */}
-                {isBadge && (
-                  <span
-                    className="absolute inset-0"
-                    style={{
-                      background: [
-                        'radial-gradient(circle at 32% 26%, rgba(255,255,255,0.2), rgba(255,255,255,0) 44%)',
-                        'radial-gradient(circle at 50% 50%, rgba(58,36,18,0) 62%, rgba(58,36,18,0.28) 100%)',
-                      ].join(', '),
-                    }}
-                  />
-                )}
-
-                {/* 跟着鼠标走的高光：悬停立即出现，不再等透明度过渡 */}
-                <span
-                  className="absolute inset-0 opacity-0 group-hover:opacity-100"
-                  style={{
-                    background:
-                      'radial-gradient(circle at var(--shine-x, 50%) var(--shine-y, 50%), rgba(255,255,255,0.42), rgba(255,255,255,0) 52%)',
-                  }}
-                />
-
-                {/* 斜向反光：用 transform 扫过，避免动画 left 触发持续排版 */}
-                <span
-                  className={[
-                    'absolute inset-y-[-30%] left-[-40%] w-[32%] rotate-[15deg]',
-                    'bg-gradient-to-r from-transparent via-white/45 to-transparent',
-                    'pointer-events-none opacity-0 transition-[transform,opacity] duration-[900ms] ease-out',
-                    'group-hover:translate-x-[475%] group-hover:opacity-100',
-                  ].join(' ')}
-                />
-              </span>
-            </div>
-          </div>
+            {/* 斜向反光，鼠标进图后缓慢扫过 */}
+            <span
+              className={[
+                'absolute inset-y-[-30%] left-[-40%] w-[32%] rotate-[15deg]',
+                'bg-gradient-to-r from-transparent via-white/45 to-transparent blur-[2px]',
+                'opacity-0 transition-all duration-[900ms] ease-out',
+                'group-hover:left-[112%] group-hover:opacity-100',
+              ].join(' ')}
+            />
+          </span>
+        </div>
         )}
 
         <button
           type="button"
           onClick={onClose}
           aria-label="关闭"
-          className="absolute -top-11 right-0 z-20 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-lg leading-none text-ink shadow-md transition-colors hover:bg-white"
+          className="absolute -top-11 right-0 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-lg leading-none text-ink shadow-md transition-colors hover:bg-white"
         >
           ×
         </button>
