@@ -12,6 +12,7 @@ import Showroom from './pages/Showroom'
 import Explore from './pages/Explore'
 import Stats from './pages/Stats'
 import Canvas from './pages/Canvas'
+import Admin from './pages/Admin'
 
 function Splash() {
   return (
@@ -32,6 +33,7 @@ function ProtectedLayout() {
   const { pathname } = useLocation()
   const warmedUserRef = useRef(null)
   const isCanvas = pathname === '/canvas'
+  const isAdmin = pathname === '/admin' || pathname.startsWith('/admin/')
 
   // 登录后提前预加载背景、收藏资源与各模块数据，切页时直接命中缓存
   useEffect(() => {
@@ -42,10 +44,12 @@ function ProtectedLayout() {
     }
     // 画布是独立模块，进入画布不触发待办 / 日历等主站数据加载
     if (isCanvas) return
+    // 管理员后台同样不预热主站数据
+    if (isAdmin) return
     if (warmedUserRef.current === session.user.id) return
     warmedUserRef.current = session.user.id
     warmUpApp()
-  }, [loading, session, isCanvas])
+  }, [loading, session, isCanvas, isAdmin])
 
   if (loading) return <Splash />
   if (!session && !isPreview) return <Navigate to="/login" replace />
@@ -130,6 +134,7 @@ export default function App() {
           <Route path="/explore" element={<Explore />} />
           <Route path="/canvas" element={<Canvas />} />
           <Route path="/stats" element={<Stats />} />
+          <Route path="/admin" element={<Admin />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

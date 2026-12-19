@@ -4,12 +4,12 @@ import * as previewData from './previewData'
 import { drawShopItem } from './gacha'
 import {
   BOX_TYPES,
-  CHECKIN_ENERGY,
   MONTH_CARD_MILESTONES,
   PROJECT_STEP_ENERGY,
   ROUTINE_ENERGY,
   ROUTINE_ENERGY_LIMIT,
 } from './constants'
+import { AI_FEATURE, CHECKIN_BONUS_TYPE, todayShanghaiKey } from './membership'
 import { collectionLevel, collectionPoints, LEVEL_REWARD_ENERGY, SHOP_GOODS } from '../data/collection'
 
 export async function getProfile(userId) {
@@ -286,63 +286,89 @@ export async function listDayCheckins() {
   return data ?? []
 }
 
-// 一天只允许一条：已存在就覆盖（不再加元气），首次打卡才 +1 元气并记流水
+// 一天只允许一条：已存在就覆盖（不再加元气）；首次打卡才 +1 元气并记流水。
+// 会员当天首次打卡额外 +5（写 daily_bonus_claims），全部由服务端函数原子校验发放。
 export async function saveDayCheckin(userId, { day, type, label, note }) {
   if (isPreviewActive()) return blockPreviewAction()
-  const [existingResult, profile] = await Promise.all([
-    supabase
-      .from('day_checkins')
-      .select('day')
-      .eq('user_id', userId)
-      .eq('day', day)
-      .maybeSingle(),
-    getProfile(userId),
-  ])
+  const { data, error } = await supabase.rpc('save_day_checkin', {
+    p_day: day,
+    p_type: type,
+    p_label: label || null,
+    p_note: note || null,
+  })
 
-  if (existingResult.error) throw existingResult.error
-
-  const payload = { type, label: label || null, note: note || null }
-
-  if (existingResult.data) {
-    const { error } = await supabase
-      .from('day_checkins')
-      .update({ ...payload, updated_at: new Date().toISOString() })
-      .eq('user_id', userId)
-      .eq('day', day)
-
-    if (error) throw error
-    return { created: false, energyGained: 0, energy: profile?.energy ?? 0 }
+  if (error) {
+    if (error.code === 'PGRST202' || /save_day_checkin/i.test(error.message || '')) {
+      throw new Error(
+        '打卡服务还没升级：请在 Supabase → SQL Editor 里重新运行 supabase/schema.sql（可重复执行）',
+      )
+    }
+    throw error
   }
 
-  const { error: insertError } = await supabase
-    .from('day_checkins')
-    .insert({
-      user_id: userId,
-      day,
-      ...payload,
-      energy_awarded: CHECKIN_ENERGY,
-    })
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new Error('打卡没有返回结果')
 
-  if (insertError) throw insertError
+  const baseGained = Number(row.base_gained) || 0
+  const bonusGained = Number(row.bonus_gained) || 0
+  return {
+    created: Boolean(row.created),
+    baseGained,
+    bonusGained,
+    energyGained: baseGained + bonusGained,
+    energy: Number(row.energy) || 0,
+    bonusClaimed: Boolean(row.bonus_claimed),
+  }
+}
 
-  // 和完成事件一样：先记元气流水，再更新元气总量（两步互不依赖，并行发）
-  const energy = (profile?.energy ?? 0) + CHECKIN_ENERGY
-  const [ledgerResult, profileResult] = await Promise.all([
-    supabase.from('energy_ledger').insert({
-      user_id: userId,
-      delta: CHECKIN_ENERGY,
-      reason: 'checkin',
-      note: '每日打卡',
-    }),
-    supabase
-      .from('profiles')
-      .update({ energy })
-      .eq('id', userId),
-  ])
-  if (ledgerResult.error) throw ledgerResult.error
-  if (profileResult.error) throw profileResult.error
+// ---------------- 会员权益计数（仅展示用，最终以后端为准） ----------------
 
-  return { created: true, energyGained: CHECKIN_ENERGY, energy }
+export async function getTodayAiUsage(userId, feature = AI_FEATURE) {
+  if (isPreviewActive()) return 0
+  const { data, error } = await supabase
+    .from('ai_usage')
+    .select('count')
+    .eq('user_id', userId)
+    .eq('date', todayShanghaiKey())
+    .eq('feature', feature)
+    .maybeSingle()
+
+  if (error) {
+    if (error.code === '42P01' || /does not exist/i.test(error.message || '')) return 0
+    throw error
+  }
+  return data?.count ?? 0
+}
+
+export async function getTodayBonusClaimed(userId) {
+  if (isPreviewActive()) return false
+  const { data, error } = await supabase
+    .from('daily_bonus_claims')
+    .select('date')
+    .eq('user_id', userId)
+    .eq('date', todayShanghaiKey())
+    .eq('bonus_type', CHECKIN_BONUS_TYPE)
+    .maybeSingle()
+
+  if (error) {
+    if (error.code === '42P01' || /does not exist/i.test(error.message || '')) return false
+    throw error
+  }
+  return Boolean(data)
+}
+
+export async function listMemberBenefits() {
+  if (isPreviewActive()) return []
+  const { data, error } = await supabase
+    .from('member_benefits')
+    .select('benefit_key, granted_at, meta')
+    .order('granted_at', { ascending: false })
+
+  if (error) {
+    if (error.code === '42P01' || /does not exist/i.test(error.message || '')) return []
+    throw error
+  }
+  return data ?? []
 }
 
 function monthDaysOf(month) {
@@ -1043,7 +1069,7 @@ export async function settleProject(userId, project, { note, image }) {
   return { item, kind, label: BOX_TYPES[kind].label }
 }
 
-// AI 拆解：只把用户写的 prompt 发上去；返回 { ok: true, steps } 或 { ok: false, reason }
+// AI 拆解：只把用户写的 prompt 发上去；返回 { ok: true, steps, quota } 或 { ok: false, reason }
 export async function suggestProjectWbs(prompt, name = '') {
   if (isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase.functions.invoke('wbs-suggest', {
@@ -1051,12 +1077,13 @@ export async function suggestProjectWbs(prompt, name = '') {
   })
 
   if (error) {
-    // supabase-js 只会给一句「non-2xx」，这里把云函数返回的原因和状态码读出来
+    // supabase-js 只会给一句「non-2xx」，这里把云函数返回的原因、状态码与额度字段读出来
     const response = error?.context
+    let payload = null
     let detail = ''
     if (response) {
       try {
-        const payload = await response.clone().json()
+        payload = await response.clone().json()
         detail = payload?.error || payload?.reason || ''
       } catch {
         try {
@@ -1067,8 +1094,24 @@ export async function suggestProjectWbs(prompt, name = '') {
       }
     }
     const parts = [detail, response?.status ? `HTTP ${response.status}` : ''].filter(Boolean)
-    throw new Error(parts.join(' · ') || error.message || 'AI 请求失败')
+    const err = new Error(parts.join(' · ') || error.message || 'AI 请求失败')
+    err.status = response?.status ?? null
+    err.code = payload?.code || null
+    err.limit = payload?.limit ?? null
+    err.used = payload?.used ?? null
+    err.remaining = payload?.remaining ?? null
+    err.isMember = payload?.isMember ?? null
+    throw err
   }
   if (!data) throw new Error('AI 没给出结果')
+  if (data?.error) {
+    const err = new Error(data.error)
+    err.code = data.code || null
+    err.limit = data.limit ?? null
+    err.used = data.used ?? null
+    err.remaining = data.remaining ?? null
+    err.isMember = data.isMember ?? null
+    throw err
+  }
   return data
 }

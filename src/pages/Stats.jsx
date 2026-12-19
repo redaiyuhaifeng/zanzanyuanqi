@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import GuideModal from '../components/GuideModal'
+import MembershipCenter from '../components/MembershipCenter'
 import UnopenedPanel from '../components/UnopenedPanel'
 import {
   listCollectionRecords,
@@ -499,6 +500,8 @@ export default function Stats() {
         {error && (
           <p className="rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
         )}
+
+        <MembershipCenter />
 
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {cards.map((item) => (

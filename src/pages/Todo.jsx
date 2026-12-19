@@ -15,6 +15,7 @@ import {
   syncMonthCheckinRewards,
 } from '../lib/api'
 import { CHECKIN_ENERGY } from '../lib/constants'
+import { GUARDIAN_DAILY_BONUS, isGuardian } from '../lib/membership'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
 import { backgroundUrl } from '../lib/assets'
 import {
@@ -49,7 +50,8 @@ const dayLabel = (key) =>
   })
 
 export default function Todo() {
-  const { user, patchProfile } = useAuth()
+  const { user, profile, patchProfile } = useAuth()
+  const guardian = isGuardian(profile)
   const [routines, setRoutines] = useState(() => peekCache(CACHE_KEYS.routines) ?? [])
   const [logs, setLogs] = useState(() => peekCache(CACHE_KEYS.routineLogs) ?? [])
   const [projects, setProjects] = useState(() => peekCache(CACHE_KEYS.projects) ?? [])
@@ -93,6 +95,8 @@ export default function Todo() {
   const checkinMutationRef = useRef(0)
   const [flight, setFlight] = useState(null)
   const [energyPulse, setEnergyPulse] = useState(false)
+  // 本次打卡成功的元气拆分提示（基础 / 守护者加成分开显示）
+  const [awardNotice, setAwardNotice] = useState(null)
 
   useEffect(
     () => () => {
@@ -231,23 +235,7 @@ export default function Todo() {
     settleEnergy(gain)
   }
 
-  // 回退乐观加的元气：飞行还没落地就直接取消飞行，已落地则把数字减回去
-  function revertEnergyGain(gain, { adjustProfile = true } = {}) {
-    if (flightGainRef.current > 0) {
-      flightGainRef.current = 0
-      setFlight(null)
-    } else {
-      setTotalEarned((prev) => Math.max(0, prev - gain))
-    }
-    if (adjustProfile) {
-      patchProfile((prev) => ({ energy: Math.max(0, (prev?.energy ?? 0) - gain) }))
-    }
-    const cachedLedger = peekCache(CACHE_KEYS.energyLedger)
-    if (Array.isArray(cachedLedger)) {
-      setCache(CACHE_KEYS.energyLedger, cachedLedger.slice(1))
-    }
-  }
-
+  // 打卡：服务端负责基础 +1 与会员当日首次额外 +5，并写 daily_bonus_claims 去重
   async function handleCheckin({ type, label, note }) {
     if (!user || saving) return
     const previousInfo = checkins[todayKey]
@@ -256,7 +244,15 @@ export default function Todo() {
     checkinMutationRef.current += 1
     setSaving(true)
 
+    const optimisticBase = wasChecked ? 0 : CHECKIN_ENERGY
+    const optimisticBonus = wasChecked ? 0 : guardian ? GUARDIAN_DAILY_BONUS : 0
+    const optimisticGain = optimisticBase + optimisticBonus
+    const previousTotal = totalEarned
+    const previousLedgerCache = peekCache(CACHE_KEYS.energyLedger)
+    const previousProfileEnergy = profile?.energy ?? 0
+
     // 先立刻更新界面：关弹窗、填格子、更新缓存、飞元气，不等网络
+    setAwardNotice(null)
     setCheckins((prev) => ({ ...prev, [todayKey]: optimisticRow }))
     const cachedRows = peekCache(CACHE_KEYS.dayCheckins)
     if (Array.isArray(cachedRows)) {
@@ -270,32 +266,42 @@ export default function Todo() {
     setModalOpen(false)
 
     if (!wasChecked) {
-      patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + CHECKIN_ENERGY }))
+      patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + optimisticGain }))
       const cachedLedger = peekCache(CACHE_KEYS.energyLedger)
       if (Array.isArray(cachedLedger)) {
-        setCache(CACHE_KEYS.energyLedger, [
-          {
-            delta: CHECKIN_ENERGY,
-            reason: 'checkin',
-            note: '每日打卡',
-            created_at: new Date().toISOString(),
-          },
-          ...cachedLedger,
-        ])
+        const nowIso = new Date().toISOString()
+        const optimisticRows = [
+          { delta: CHECKIN_ENERGY, reason: 'checkin', note: '每日打卡', created_at: nowIso },
+        ]
+        if (optimisticBonus > 0) {
+          optimisticRows.unshift({
+            delta: optimisticBonus,
+            reason: 'reward',
+            note: '守护者每日打卡加成',
+            created_at: nowIso,
+          })
+        }
+        setCache(CACHE_KEYS.energyLedger, [...optimisticRows, ...cachedLedger])
       }
-      flyEnergy(CHECKIN_ENERGY)
-      setFlash(`元气 +${CHECKIN_ENERGY}`)
+      flyEnergy(optimisticGain)
+      setAwardNotice({ base: CHECKIN_ENERGY, bonus: optimisticBonus })
+      setFlash(
+        optimisticBonus > 0
+          ? `元气 +${CHECKIN_ENERGY} · 守护者加成 +${optimisticBonus}`
+          : `元气 +${CHECKIN_ENERGY}`,
+      )
     } else {
       setFlash('今天的手账换了一页')
     }
 
     try {
-      const { created, energyGained, energy } = await saveDayCheckin(user.id, {
+      const result = await saveDayCheckin(user.id, {
         day: todayKey,
         type,
         label,
         note,
       })
+      const { created, baseGained, bonusGained, energyGained, energy } = result
 
       if (typeof energy === 'number') {
         // 用服务器真实值校准，避免多设备 / 重复提交时偏差
@@ -303,24 +309,77 @@ export default function Todo() {
       }
 
       if (!wasChecked && !created) {
-        // 服务端说今天其实已打过卡：服务器元气值已校准，只回退本地动画与累计数字
-        revertEnergyGain(CHECKIN_ENERGY, { adjustProfile: false })
+        // 服务端说今天其实已打过卡：服务器元气值已校准，回退本地动画与累计数字
+        if (flightGainRef.current > 0) {
+          flightGainRef.current = 0
+          setFlight(null)
+        }
+        setTotalEarned(previousTotal)
+        if (Array.isArray(previousLedgerCache)) {
+          setCache(CACHE_KEYS.energyLedger, previousLedgerCache)
+        }
+        setAwardNotice(null)
         setFlash('今天的手账换了一页')
       } else if (!wasChecked && created) {
-        setFlash(`元气 +${energyGained}`)
+        setAwardNotice({ base: baseGained, bonus: bonusGained })
+        if (energyGained !== optimisticGain) {
+          // 与服务端结果有差异时校准累计显示与账本缓存
+          if (flightGainRef.current > 0) {
+            flightGainRef.current = energyGained
+            setFlight((prev) => (prev ? { ...prev, gain: energyGained } : prev))
+          } else {
+            setTotalEarned((prev) => Math.max(0, prev + (energyGained - optimisticGain)))
+          }
+          if (Array.isArray(previousLedgerCache)) {
+            const nowIso = new Date().toISOString()
+            const rows = []
+            if (baseGained > 0) {
+              rows.push({ delta: baseGained, reason: 'checkin', note: '每日打卡', created_at: nowIso })
+            }
+            if (bonusGained > 0) {
+              rows.push({
+                delta: bonusGained,
+                reason: 'reward',
+                note: '守护者每日打卡加成',
+                created_at: nowIso,
+              })
+            }
+            setCache(CACHE_KEYS.energyLedger, [...rows, ...previousLedgerCache])
+          }
+        }
+        const gainText =
+          baseGained > 0
+            ? `元气 +${baseGained}${bonusGained > 0 ? ` · 守护者加成 +${bonusGained}` : ''}`
+            : '今天的手账换了一页'
+        setFlash(
+          bonusGained > 0
+            ? gainText
+            : guardian && baseGained > 0
+              ? `${gainText} · 今日守护者加成已领取`
+              : gainText,
+        )
         // 月度签到节点奖励：达到节点就自动放进我的 · 待拆
         const monthPrefixNow = todayKey.slice(0, 7)
         const nextMonthCount =
           Object.keys(checkins).filter((key) => key.startsWith(monthPrefixNow)).length + 1
         if (nextMonthCount >= 7) {
-          claimMonthRewards(monthPrefixNow, nextMonthCount).then((result) => {
-            if (result.granted?.length) {
-              const labels = result.granted
+          claimMonthRewards(monthPrefixNow, nextMonthCount).then((rewardResult) => {
+            if (rewardResult.granted?.length) {
+              const labels = rewardResult.granted
                 .map((kind) => (kind === 'bag' ? '盲袋' : '盲卡'))
                 .join('、')
-              setFlash(`元气 +${energyGained} · 签到奖励${labels}已放入我的 · 待拆`)
-            } else if (result.error?.message) {
-              setFlash(`元气 +${energyGained} · ${result.error.message}`)
+              const suffix = `签到奖励${labels}已放入我的 · 待拆`
+              setFlash(
+                bonusGained > 0
+                  ? `元气 +${baseGained} · 守护者加成 +${bonusGained} · ${suffix}`
+                  : `元气 +${baseGained} · ${suffix}`,
+              )
+            } else if (rewardResult.error?.message) {
+              setFlash(
+                bonusGained > 0
+                  ? `元气 +${baseGained} · 守护者加成 +${bonusGained} · ${rewardResult.error.message}`
+                  : `元气 +${baseGained} · ${rewardResult.error.message}`,
+              )
             }
           })
         }
@@ -356,7 +415,18 @@ export default function Todo() {
           )
         }
       }
-      if (!wasChecked) revertEnergyGain(CHECKIN_ENERGY)
+      if (!wasChecked) {
+        if (flightGainRef.current > 0) {
+          flightGainRef.current = 0
+          setFlight(null)
+        }
+        setTotalEarned(previousTotal)
+        if (Array.isArray(previousLedgerCache)) {
+          setCache(CACHE_KEYS.energyLedger, previousLedgerCache)
+        }
+        patchProfile(() => ({ energy: previousProfileEnergy }))
+        setAwardNotice(null)
+      }
       setFlash(err.message)
     } finally {
       setSaving(false)
@@ -467,6 +537,28 @@ export default function Todo() {
                     {selectedInfo ? '修改今天的记录' : `今天打卡 +${CHECKIN_ENERGY}`}
                   </button>
 
+                  {guardian && !selectedInfo && (
+                    <p className="mt-2 text-center text-[11px] text-ink-soft">
+                      今日首次打卡：基础 +{CHECKIN_ENERGY} ·{' '}
+                      <span className="font-medium text-[#a3611c]">
+                        守护者加成 +{GUARDIAN_DAILY_BONUS}
+                      </span>
+                    </p>
+                  )}
+
+                  {awardNotice && (
+                    <div className="mt-2 flex flex-wrap justify-center gap-2 text-[11px]">
+                      <span className="rounded-full bg-white/80 px-3 py-1 font-medium text-ink ring-1 ring-line">
+                        基础元气 +{awardNotice.base}
+                      </span>
+                      {awardNotice.bonus > 0 && (
+                        <span className="rounded-full bg-sun-soft/80 px-3 py-1 font-medium text-[#a3611c] ring-1 ring-[#f4dfc6]">
+                          守护者加成 +{awardNotice.bonus}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {selectedInfo && (
                     <div className="flex items-center gap-2.5 rounded-2xl bg-white/70 px-3 py-2.5">
                       <span
@@ -540,7 +632,7 @@ export default function Todo() {
                     <div>
                       <p className="text-sm font-medium">{checkinName(selectedInfo)}</p>
                       <p className="text-[11px] text-ink-soft">
-                        这天打卡 · 元气 +{CHECKIN_ENERGY}
+                        这天打卡 · 基础元气 +{CHECKIN_ENERGY}
                       </p>
                     </div>
                   </div>

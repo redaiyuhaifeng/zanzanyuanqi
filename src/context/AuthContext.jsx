@@ -12,6 +12,7 @@ export function AuthProvider({ children }) {
   const { isPreview, enterPreview, exitPreview } = usePreview()
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
+  const [profileLoading, setProfileLoading] = useState(false)
   const [loading, setLoading] = useState(isSupabaseConfigured && !IS_PREVIEW_SNAPSHOT)
   const userIdRef = useRef(null)
 
@@ -35,6 +36,7 @@ export function AuthProvider({ children }) {
       if (!mounted) return
       userIdRef.current = data.session?.user?.id ?? null
       setSession(data.session)
+      setProfileLoading(Boolean(data.session?.user))
       setLoading(false)
     })
 
@@ -42,8 +44,10 @@ export function AuthProvider({ children }) {
       const nextId = next?.user?.id ?? null
       // 退出或切换账号时清空页面数据缓存，避免串号
       if (userIdRef.current && userIdRef.current !== nextId) clearCache()
+      if (userIdRef.current !== nextId) setProfile(null)
       userIdRef.current = nextId
       setSession(next)
+      setProfileLoading(Boolean(next?.user))
       setLoading(false)
     })
 
@@ -57,16 +61,21 @@ export function AuthProvider({ children }) {
     if (IS_PREVIEW_SNAPSHOT) return undefined
     if (!session?.user) {
       setProfile(null)
+      setProfileLoading(false)
       return
     }
 
     let cancelled = false
+    setProfileLoading(true)
     ensureProfile(session.user)
       .then((row) => {
         if (!cancelled) setProfile(row)
       })
       .catch((error) => {
         console.error('读取个人信息失败：', error.message)
+      })
+      .finally(() => {
+        if (!cancelled) setProfileLoading(false)
       })
 
     return () => {
@@ -123,6 +132,7 @@ export function AuthProvider({ children }) {
     session,
     user: session?.user ?? previewUser,
     profile: session?.user ? profile : previewDemoProfile,
+    profileLoading,
     loading,
     configured: IS_PREVIEW_SNAPSHOT || isSupabaseConfigured,
     isPreview,

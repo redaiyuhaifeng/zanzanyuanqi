@@ -76,6 +76,31 @@ function looksTemplated(parsed) {
 // 首选便宜的快模型；如果账号不认识它（400 model 相关），自动换一次备用模型
 const MODELS = ['deepseek-flash', 'deepseek-v4-pro']
 
+const FEATURE = 'wbs_suggest'
+const FREE_LIMIT = 1
+const GUARDIAN_LIMIT = 5
+const RATE_LIMIT_MS = 2500
+// 同一实例内的短间隔保护（防连点刷额度）；跨实例仍以每日 ai_usage 额度为准
+const lastCallAt = new Map()
+
+// 自然日按北京时间计算，与数据库 save_day_checkin / consume_ai_usage 保持一致
+function todayShanghai() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const pick = (type) => parts.find((part) => part.type === type)?.value || ''
+  return `${pick('year')}-${pick('month')}-${pick('day')}`
+}
+
+function quotaMessage(isMember) {
+  return isMember
+    ? `今天找小元拆的 ${GUARDIAN_LIMIT} 次已经用完啦，明天再来～`
+    : '今天的拆解次数用完啦，明天再和小元一起拆～'
+}
+
 function upstreamMessage(status, body) {
   if (status === 401) return 'DeepSeek 密钥无效（401）'
   if (status === 402) return 'DeepSeek 余额不足（402）'
@@ -208,6 +233,75 @@ Deno.serve(async (req) => {
     return json({ ok: false, reason: '再多写一点：要交付什么、给谁看、大概多长时间。' })
   }
 
+  // 会员与每日额度校验：免费 1 次/天，元气守护者 5 次/天；成功才扣次数
+  const serviceKey =
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY')
+  if (!serviceKey) {
+    console.error('wbs_missing_service_key')
+    return json({ error: '云端缺少 SUPABASE_SERVICE_ROLE_KEY' }, 500)
+  }
+  const admin = createClient(Deno.env.get('SUPABASE_URL'), serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+
+  const { data: profileRow, error: profileError } = await admin
+    .from('profiles')
+    .select('membership_tier')
+    .eq('id', user.id)
+    .maybeSingle()
+  if (profileError) {
+    console.error('wbs_profile_error', profileError.message, profileError.code || '')
+    return json({ error: '读取会员状态失败，请稍后再试' }, 500)
+  }
+
+  const isMember = profileRow?.membership_tier === 'guardian'
+  const limit = isMember ? GUARDIAN_LIMIT : FREE_LIMIT
+  const day = todayShanghai()
+
+  const { data: usageRow, error: usageError } = await admin
+    .from('ai_usage')
+    .select('count')
+    .eq('user_id', user.id)
+    .eq('date', day)
+    .eq('feature', FEATURE)
+    .maybeSingle()
+  if (usageError) {
+    console.error('wbs_usage_error', usageError.message, usageError.code || '')
+    return json({ error: '读取今日次数失败，请稍后再试' }, 500)
+  }
+
+  const used = usageRow?.count ?? 0
+  if (used >= limit) {
+    return json(
+      {
+        error: quotaMessage(isMember),
+        code: 'AI_QUOTA_EXCEEDED',
+        limit,
+        used,
+        remaining: 0,
+        isMember,
+      },
+      429,
+    )
+  }
+
+  const nowMs = Date.now()
+  const lastAt = lastCallAt.get(user.id) ?? 0
+  if (nowMs - lastAt < RATE_LIMIT_MS) {
+    return json(
+      {
+        error: '慢一点，小元还在想上一条～',
+        code: 'AI_RATE_LIMITED',
+        limit,
+        used,
+        remaining: Math.max(0, limit - used),
+        isMember,
+      },
+      429,
+    )
+  }
+  lastCallAt.set(user.id, nowMs)
+
   const userContent = projectName
     ? `项目名：${projectName}\n描述：${prompt}`
     : `描述：${prompt}`
@@ -277,7 +371,41 @@ Deno.serve(async (req) => {
     return json({ ok: false, reason: '这段描述还拆不出可执行的步骤，写清楚要交付什么再试一次。' })
   }
 
-  return json({ ok: true, steps })
+  // 只有真正成功产出步骤才占用 1 次额度；AI 失败 / 拆不了 / 上游报错都不扣次数
+  const { data: newCount, error: consumeError } = await admin.rpc('consume_ai_usage', {
+    p_user: user.id,
+    p_feature: FEATURE,
+    p_limit: limit,
+  })
+  if (consumeError) {
+    console.error('wbs_consume_error', consumeError.message, consumeError.code || '')
+    return json({ error: '云端记录次数失败，请稍后再试' }, 500)
+  }
+  if (newCount === null || newCount === undefined || Number(newCount) < 0) {
+    return json(
+      {
+        error: quotaMessage(isMember),
+        code: 'AI_QUOTA_EXCEEDED',
+        limit,
+        used: limit,
+        remaining: 0,
+        isMember,
+      },
+      429,
+    )
+  }
+
+  const usedNow = Number(newCount)
+  return json({
+    ok: true,
+    steps,
+    quota: {
+      limit,
+      used: usedNow,
+      remaining: Math.max(0, limit - usedNow),
+      isMember,
+    },
+  })
   } catch (err) {
     console.error('function_crash', err?.message || err, err?.stack || '')
     return json({ error: `云函数出错（${err?.message || '未知原因'}）` }, 500)

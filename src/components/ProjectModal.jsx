@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAuth } from '../context/AuthContext'
 import { BOX_TYPES, PROJECT_DURATIONS, boxTypeOfDays, durationOf } from '../lib/constants'
 import { addDaysKey, daysUntil } from '../lib/dates'
-import { suggestProjectWbs } from '../lib/api'
+import { getTodayAiUsage, suggestProjectWbs } from '../lib/api'
+import { AI_FEATURE, aiLimitOf, isGuardian } from '../lib/membership'
 import { suggestWbs } from '../lib/wbs'
 import BoxIcon from './BoxIcon'
 
@@ -24,6 +26,7 @@ const nextKey = () => {
 const DEPTH_MARK = { 0: '▸', 1: '•', 2: '·' }
 
 export default function ProjectModal({ open, busy, activeCount, limit, onClose, onSubmit }) {
+  const { user, profile } = useAuth()
   const [name, setName] = useState('')
   const [duration, setDuration] = useState('week')
   const [due, setDue] = useState(addDaysKey(7))
@@ -34,6 +37,9 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
   const [aiLoading, setAiLoading] = useState(false)
   const [sourceNote, setSourceNote] = useState('')
   const [notice, setNotice] = useState('')
+  const [noticeType, setNoticeType] = useState('fail')
+  const [quota, setQuota] = useState(null)
+  const [quotaLoading, setQuotaLoading] = useState(false)
   // 防连点：同一时刻只允许一次 AI 请求，避免重复花钱
   const aiGuard = useRef(false)
 
@@ -49,7 +55,40 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
     setAiLoading(false)
     setSourceNote('')
     setNotice('')
+    setNoticeType('fail')
   }, [open])
+
+  // 今日「小元帮我拆」剩余次数：免费 1 次/天，守护者 5 次/天（展示用，最终由云函数校验）
+  useEffect(() => {
+    if (!open || !user) {
+      setQuota(null)
+      return undefined
+    }
+    let cancelled = false
+    const guardian = isGuardian(profile)
+    const limit = aiLimitOf(profile)
+    setQuotaLoading(true)
+    getTodayAiUsage(user.id, AI_FEATURE)
+      .then((used) => {
+        if (cancelled) return
+        setQuota({
+          limit,
+          used,
+          remaining: Math.max(0, limit - used),
+          isMember: guardian,
+        })
+      })
+      .catch(() => {
+        if (cancelled) return
+        setQuota({ limit, used: 0, remaining: limit, isMember: guardian })
+      })
+      .finally(() => {
+        if (!cancelled) setQuotaLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, user, profile])
 
   if (!open) return null
 
@@ -67,9 +106,20 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
         ? '先点「小元帮我拆」再立契约'
         : ''
   const canSubmit = !missing && !busy && !full
+  const guardian = isGuardian(profile)
+  const quotaLimit = quota?.limit ?? aiLimitOf(profile)
+  const quotaRemaining = quota
+    ? Math.max(0, quota.remaining ?? quotaLimit - (quota.used ?? 0))
+    : quotaLimit
 
   function handleDueChange(value) {
     setDue(value && value > maxDue ? maxDue : value)
+  }
+
+  function quotaTipText(isMember, limitValue) {
+    return isMember
+      ? `今天找小元拆的 ${limitValue} 次已经用完啦，明天再来～`
+      : '今天的拆解次数用完啦，明天再和小元一起拆～'
   }
 
   // 只调一次 AI：拿回 JSON 后先放进预览，同步时不再请求
@@ -78,7 +128,14 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
 
     const text = prompt.trim()
     if (text.length < 4) {
+      setNoticeType('fail')
       setNotice('再多写一点：要交付什么、给谁看、大概多长时间。')
+      return
+    }
+
+    if (quota && quota.remaining <= 0) {
+      setNoticeType('quota')
+      setNotice(quotaTipText(quota.isMember ?? guardian, quota.limit ?? quotaLimit))
       return
     }
 
@@ -94,8 +151,25 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
         }),
       ])
 
+      if (result?.quota) {
+        setQuota(result.quota)
+      } else if (result?.ok !== false && user) {
+        const currentLimit = quota?.limit ?? quotaLimit
+        getTodayAiUsage(user.id, AI_FEATURE)
+          .then((used) => {
+            setQuota({
+              limit: currentLimit,
+              used,
+              remaining: Math.max(0, currentLimit - used),
+              isMember: guardian,
+            })
+          })
+          .catch(() => {})
+      }
+
       if (result?.ok === false) {
         // AI 明确说拆不了：弹窗，让用户改 prompt 再试，不浪费一次本地兜底
+        setNoticeType('fail')
         setNotice(result.reason || '这段描述还拆不开，再多写一点。')
         setSuggestion([])
         return
@@ -109,6 +183,28 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
       setSteps([])
       setSynced(false)
     } catch (err) {
+      if (err?.code === 'AI_QUOTA_EXCEEDED') {
+        const nextLimit = err.limit ?? quotaLimit
+        const isMember = err.isMember ?? guardian
+        setQuota({
+          limit: nextLimit,
+          used: err.used ?? nextLimit,
+          remaining: 0,
+          isMember,
+        })
+        setSuggestion([])
+        setSteps([])
+        setSynced(false)
+        setNoticeType('quota')
+        setNotice(quotaTipText(isMember, nextLimit))
+        return
+      }
+
+      if (err?.code === 'AI_RATE_LIMITED') {
+        setSourceNote('慢一点，小元还在想上一条～')
+        return
+      }
+
       const fallback = suggestWbs(name.trim() || '这个项目', text)
       setSuggestion(
         fallback.map((item) => ({ key: nextKey(), name: item.name, depth: item.depth })),
@@ -290,6 +386,11 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
             >
               {aiLoading ? '小元正在拆…' : '✨ 小元帮我拆'}
             </button>
+            <span className="text-sm text-ink-soft tabular-nums">
+              {quotaLoading && !quota
+                ? '正在读取今日次数…'
+                : `今日剩余次数：${quotaRemaining}/${quotaLimit}`}
+            </span>
           </div>
 
           {sourceNote && <p className="mt-2 text-sm text-ink-soft">{sourceNote}</p>}
@@ -386,10 +487,14 @@ export default function ProjectModal({ open, busy, activeCount, limit, onClose, 
             onClick={(event) => event.stopPropagation()}
             className="animate-pop w-full max-w-sm rounded-[22px] bg-[#fffdf7] p-6 text-center shadow-xl ring-1 ring-white/70"
           >
-            <p className="text-3xl">🌱</p>
-            <p className="mt-2 text-lg font-semibold">小元这次拆不动</p>
+            <p className="text-3xl">{noticeType === 'quota' ? '🌙' : '🌱'}</p>
+            <p className="mt-2 text-lg font-semibold">
+              {noticeType === 'quota' ? '今天的次数用完啦' : '小元这次拆不动'}
+            </p>
             <p className="mt-2 text-sm leading-relaxed text-ink-soft">{notice}</p>
-            <p className="mt-1 text-sm text-ink-soft">改一改上面那段描述，再点「小元帮我拆」。</p>
+            {noticeType !== 'quota' && (
+              <p className="mt-1 text-sm text-ink-soft">改一改上面那段描述，再点「小元帮我拆」。</p>
+            )}
             <button
               type="button"
               onClick={() => setNotice('')}

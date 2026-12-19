@@ -569,3 +569,294 @@ create policy checkin_month_rewards_delete_own on public.checkin_month_rewards
   for delete using (auth.uid() = user_id);
 
 grant select, insert, update, delete on public.checkin_month_rewards to authenticated;
+
+-- ---------------------------------------------------------------
+-- 13. 买断制会员体系（元气旅人 free / 元气守护者 guardian）
+--     管理员只能在 Supabase 后台手动把 profiles.role 设为 admin。
+--     权限字段不可由前端直接修改：profiles 的 insert/update 改成列级授权，
+--     会员开通/收回统一走 admin-users Edge Function（service_role）。
+-- ---------------------------------------------------------------
+alter table public.profiles add column if not exists role text not null default 'user'
+  check (role in ('user', 'admin'));
+alter table public.profiles add column if not exists membership_tier text not null default 'free'
+  check (membership_tier in ('free', 'guardian'));
+alter table public.profiles add column if not exists membership_type text not null default 'none'
+  check (membership_type in ('none', 'lifetime'));
+alter table public.profiles add column if not exists membership_activated_at timestamptz;
+alter table public.profiles add column if not exists membership_source text
+  check (membership_source is null or membership_source in ('manual', 'redeem_code', 'demo'));
+alter table public.profiles add column if not exists membership_note text;
+
+-- 会员操作审计：open / revoke / note
+create table if not exists public.membership_audit (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  action text not null check (action in ('open', 'revoke', 'note')),
+  operator uuid references auth.users (id) on delete set null,
+  source text not null default 'manual' check (source in ('manual', 'redeem_code', 'demo')),
+  note text,
+  created_at timestamptz not null default now()
+);
+
+-- 每日额外加成领取记录：唯一约束保证同一用户同一天同一加成只发一次
+create table if not exists public.daily_bonus_claims (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  date date not null,
+  bonus_type text not null default 'checkin',
+  amount integer not null check (amount > 0),
+  created_at timestamptz not null default now(),
+  unique (user_id, date, bonus_type)
+);
+
+-- 小元帮我拆（AI）每日次数：成功才 +1
+create table if not exists public.ai_usage (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  date date not null,
+  feature text not null,
+  count integer not null default 0 check (count >= 0),
+  unique (user_id, date, feature)
+);
+
+-- 守护者专属福利记录（不定期，具体内容以实际发放为准）
+create table if not exists public.member_benefits (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  benefit_key text not null,
+  granted_at timestamptz not null default now(),
+  meta jsonb,
+  primary key (user_id, benefit_key)
+);
+
+create index if not exists membership_audit_time_idx
+  on public.membership_audit (created_at desc);
+create index if not exists membership_audit_user_time_idx
+  on public.membership_audit (user_id, created_at desc);
+create index if not exists daily_bonus_claims_date_idx
+  on public.daily_bonus_claims (date, bonus_type);
+create index if not exists ai_usage_date_idx
+  on public.ai_usage (date, feature);
+create index if not exists member_benefits_user_idx
+  on public.member_benefits (user_id, granted_at desc);
+create index if not exists profiles_role_idx on public.profiles (role);
+create index if not exists profiles_membership_idx on public.profiles (membership_tier);
+
+-- 新表开启 RLS：普通用户只能读自己的记录；写入只允许服务端函数 / service_role
+alter table public.membership_audit enable row level security;
+alter table public.daily_bonus_claims enable row level security;
+alter table public.ai_usage enable row level security;
+alter table public.member_benefits enable row level security;
+
+drop policy if exists membership_audit_select_own on public.membership_audit;
+create policy membership_audit_select_own on public.membership_audit
+  for select using (auth.uid() = user_id);
+
+drop policy if exists daily_bonus_claims_select_own on public.daily_bonus_claims;
+create policy daily_bonus_claims_select_own on public.daily_bonus_claims
+  for select using (auth.uid() = user_id);
+
+drop policy if exists ai_usage_select_own on public.ai_usage;
+create policy ai_usage_select_own on public.ai_usage
+  for select using (auth.uid() = user_id);
+
+drop policy if exists member_benefits_select_own on public.member_benefits;
+create policy member_benefits_select_own on public.member_benefits
+  for select using (auth.uid() = user_id);
+
+-- 权限收紧：匿名/普通用户不能直接写这些记录，只能由后端校验后写入
+revoke all on public.membership_audit from anon, authenticated;
+revoke all on public.daily_bonus_claims from anon, authenticated;
+revoke all on public.ai_usage from anon, authenticated;
+revoke all on public.member_benefits from anon, authenticated;
+
+grant select on
+  public.membership_audit,
+  public.daily_bonus_claims,
+  public.ai_usage,
+  public.member_benefits
+to authenticated;
+
+grant select, insert, update, delete on
+  public.membership_audit,
+  public.daily_bonus_claims,
+  public.ai_usage,
+  public.member_benefits
+to service_role;
+grant select, insert, update, delete on public.profiles to service_role;
+grant usage on schema public to service_role;
+
+-- profiles 列级授权：普通用户不能自己改 role / membership_* 字段
+revoke insert, update on public.profiles from anon, authenticated;
+grant insert (id, nickname) on public.profiles to authenticated;
+grant update (nickname, energy, collection_level) on public.profiles to authenticated;
+
+-- 后端判断会员身份：仅 membership_tier = 'guardian' 视为会员（买断制不自动过期）
+create or replace function public.is_member(uid uuid default auth.uid())
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = uid and uid = auth.uid() and p.membership_tier = 'guardian'
+  );
+$$;
+
+revoke all on function public.is_member(uuid) from public;
+grant execute on function public.is_member(uuid) to authenticated, service_role;
+
+-- 每日打卡（含会员 +5 加成）服务端原子发放：
+-- 基础 +1；会员当天首次额外 +5（写 daily_bonus_claims 唯一约束去重）；同日重改不加；失败整体回滚不计。
+create or replace function public.save_day_checkin(
+  p_day date,
+  p_type text,
+  p_label text default null,
+  p_note text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_today date := (now() at time zone 'Asia/Shanghai')::date;
+  v_profile public.profiles%rowtype;
+  v_existing boolean := false;
+  v_base integer := 0;
+  v_bonus integer := 0;
+  v_claimed integer := 0;
+  v_energy integer := 0;
+  v_bonus_claimed boolean := false;
+  v_label text := nullif(btrim(coalesce(p_label, '')), '');
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+begin
+  if v_uid is null then
+    raise exception '请先登录' using errcode = '28000';
+  end if;
+  if p_day is null or p_day <> v_today then
+    raise exception '只能打今天的卡' using errcode = '22023';
+  end if;
+  if p_type not in ('study', 'relax', 'move', 'shop', 'custom') then
+    raise exception '打卡类型不对' using errcode = '22023';
+  end if;
+  if p_type = 'custom' and (v_label is null or char_length(v_label) > 8) then
+    raise exception '自定义类型需要 1～8 个字的名称' using errcode = '22023';
+  end if;
+  if p_type <> 'custom' then
+    v_label := null;
+  end if;
+  if v_note is not null and char_length(v_note) > 50 then
+    raise exception '备注最多 50 个字' using errcode = '22023';
+  end if;
+
+  -- 锁住本人资料行，串行处理同账号并发打卡
+  select * into v_profile from public.profiles where id = v_uid for update;
+  if not found then
+    raise exception '找不到个人信息' using errcode = 'P0002';
+  end if;
+
+  select exists (
+    select 1 from public.day_checkins where user_id = v_uid and day = p_day
+  ) into v_existing;
+
+  if v_existing then
+    update public.day_checkins
+      set type = p_type, label = v_label, note = v_note, updated_at = now()
+      where user_id = v_uid and day = p_day;
+
+    select exists (
+      select 1 from public.daily_bonus_claims
+      where user_id = v_uid and date = v_today and bonus_type = 'checkin'
+    ) into v_bonus_claimed;
+
+    return jsonb_build_object(
+      'created', false,
+      'base_gained', 0,
+      'bonus_gained', 0,
+      'energy', v_profile.energy,
+      'bonus_claimed', v_bonus_claimed
+    );
+  end if;
+
+  insert into public.day_checkins (user_id, day, type, label, note, energy_awarded)
+  values (v_uid, p_day, p_type, v_label, v_note, 1);
+
+  v_base := 1;
+
+  if v_profile.membership_tier = 'guardian' then
+    insert into public.daily_bonus_claims (user_id, date, bonus_type, amount)
+    values (v_uid, v_today, 'checkin', 5)
+    on conflict (user_id, date, bonus_type) do nothing;
+    get diagnostics v_claimed = row_count;
+    if v_claimed > 0 then
+      v_bonus := 5;
+    end if;
+  end if;
+
+  v_bonus_claimed := (v_bonus > 0);
+  v_energy := v_profile.energy + v_base + v_bonus;
+
+  update public.profiles set energy = v_energy where id = v_uid;
+
+  insert into public.energy_ledger (user_id, delta, reason, note)
+  values (v_uid, v_base, 'checkin', '每日打卡');
+
+  if v_bonus > 0 then
+    insert into public.energy_ledger (user_id, delta, reason, note)
+    values (v_uid, v_bonus, 'reward', '守护者每日打卡加成');
+  end if;
+
+  return jsonb_build_object(
+    'created', true,
+    'base_gained', v_base,
+    'bonus_gained', v_bonus,
+    'energy', v_energy,
+    'bonus_claimed', v_bonus_claimed
+  );
+end;
+$$;
+
+revoke all on function public.save_day_checkin(date, text, text, text) from public;
+grant execute on function public.save_day_checkin(date, text, text, text) to authenticated;
+
+-- 小元帮我拆：成功后才原子占用一次额度；超过上限返回 -1，不生成记录
+create or replace function public.consume_ai_usage(
+  p_user uuid,
+  p_feature text,
+  p_limit integer
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_day date := (now() at time zone 'Asia/Shanghai')::date;
+  v_count integer := null;
+begin
+  if p_user is null or p_feature is null or p_feature = '' then
+    return -1;
+  end if;
+  if p_limit is null or p_limit < 1 then
+    return -1;
+  end if;
+
+  insert into public.ai_usage as u (user_id, date, feature, count)
+  values (p_user, v_day, p_feature, 1)
+  on conflict (user_id, date, feature)
+  do update set count = u.count + 1
+  where u.count < p_limit
+  returning u.count into v_count;
+
+  if v_count is null then
+    return -1;
+  end if;
+
+  return v_count;
+end;
+$$;
+
+revoke all on function public.consume_ai_usage(uuid, text, integer) from public;
+revoke all on function public.consume_ai_usage(uuid, text, integer) from anon, authenticated;
+grant execute on function public.consume_ai_usage(uuid, text, integer) to service_role;
