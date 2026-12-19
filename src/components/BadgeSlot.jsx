@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { badgeArtCandidates, badgeThumbUrl } from '../lib/assets'
+import { badgeArtCandidates, badgeThumbUrl, badgeZoomUrl } from '../lib/assets'
 
 // 徽章位：有图时直接显示徽章图，未获得只做灰度压暗；没图时退回线稿占位
 function MedalOutline({ className }) {
@@ -17,6 +17,8 @@ export default function BadgeSlot({ badge, folder, owned, onOpen }) {
   const fullCandidates = badgeArtCandidates(folder, badge.name)
   // 列表先加载小缩略图，缺失时再回退到原图
   const candidates = [badgeThumbUrl(folder, badge.name), ...fullCandidates]
+  // 放大先加载轻量放大图，缺失时再回退到原图
+  const zoomCandidates = [badgeZoomUrl(folder, badge.name), ...fullCandidates]
   const [tryIndex, setTryIndex] = useState(0)
 
   useEffect(() => {
@@ -71,7 +73,8 @@ export default function BadgeSlot({ badge, folder, owned, onOpen }) {
                 onOpen?.({
                   kind: 'badge',
                   name: badge.name,
-                  src: fullCandidates[Math.min(tryIndex, fullCandidates.length - 1)],
+                  src: zoomCandidates[0],
+                  fallbacks: zoomCandidates.slice(1),
                 })
               }
               aria-label={`查看 ${badge.name}`}

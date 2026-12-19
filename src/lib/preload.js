@@ -1,6 +1,6 @@
 // 全局预加载：登录后尽早并行拉取各模块数据并预加载页面背景；
-// 收藏展品只在拿到收藏记录后，空闲时预加载已拥有展品的缩略图，
-// 原图和手办完整帧留给真正打开放大 / 转台时再按需加载。
+// 收藏页会通过 preloadCollectionAssets 在内容出现后按顺序准备：
+// 已拥有展品缩略图 → 放大图 / 手办关键帧 → 手办其余帧，点击放大不用等。
 import {
   listCollectionRecords,
   listDayCheckins,
@@ -18,9 +18,13 @@ import {
   FIGURE_FRAME_COUNT,
   backgroundUrl,
   badgeThumbUrl,
+  badgeZoomUrl,
   cardThumbUrl,
+  cardZoomUrl,
   figureFrameUrl,
+  figureFrames,
   figureThumbUrl,
+  iconUrl,
   preloadImage,
 } from './assets'
 import { CARDS, getSeries } from '../data/cards'
@@ -71,26 +75,92 @@ const CARD_BY_ID = new Map(CARDS.map((card) => [card.id, card]))
 const BADGE_BY_ID = new Map(BADGES.map((badge) => [badge.id, badge]))
 const FIGURE_BY_ID = new Map(FIGURE_SERIES.items.map((figure) => [figure.id, figure]))
 
-// 只收集已拥有展品的缩略图地址
-function ownedThumbUrls(records = []) {
-  const urls = new Set()
+function ownedAssetLists(records = []) {
+  const cards = []
+  const badges = []
+  const figures = []
+  const seenCards = new Set()
+  const seenBadges = new Set()
+  const seenFigures = new Set()
   for (const record of records) {
     if (record.item_type === 'card') {
       const card = CARD_BY_ID.get(record.item_id)
-      if (!card) continue
-      urls.add(
-        card.imageUrl ||
-          cardThumbUrl(getSeries(card.series).folder, card.name),
-      )
+      if (card && !seenCards.has(card.id)) {
+        seenCards.add(card.id)
+        cards.push(card)
+      }
     } else if (record.item_type === 'badge') {
       const badge = BADGE_BY_ID.get(record.item_id)
-      if (badge) urls.add(badgeThumbUrl(BADGE_SERIES.folder, badge.name))
+      if (badge && !seenBadges.has(badge.id)) {
+        seenBadges.add(badge.id)
+        badges.push(badge)
+      }
     } else if (record.item_type === 'figure') {
       const figure = FIGURE_BY_ID.get(record.item_id)
-      if (figure?.hasArt) urls.add(figureThumbUrl(FIGURE_SERIES.folder, figure.name))
+      if (figure?.hasArt && !seenFigures.has(figure.id)) {
+        seenFigures.add(figure.id)
+        figures.push(figure)
+      }
     }
   }
-  return [...urls]
+  return { cards, badges, figures }
+}
+
+// 列表展示需要的图：手办盲盒图标 + 已拥有卡牌/徽章/手办缩略图
+export function collectionDisplayUrls(records = []) {
+  const { cards, badges, figures } = ownedAssetLists(records)
+  const urls = [iconUrl('盲盒.webp')]
+  cards.forEach((card) => {
+    urls.push(card.imageUrl || cardThumbUrl(getSeries(card.series).folder, card.name))
+  })
+  badges.forEach((badge) => {
+    urls.push(badgeThumbUrl(BADGE_SERIES.folder, badge.name))
+  })
+  figures.forEach((figure) => {
+    urls.push(figureThumbUrl(FIGURE_SERIES.folder, figure.name))
+  })
+  return [...new Set(urls)]
+}
+
+// 点击放大立刻要用的图：卡牌/徽章轻量放大图 + 手办 8 个关键帧
+export function collectionZoomUrls(records = []) {
+  const { cards, badges, figures } = ownedAssetLists(records)
+  const urls = []
+  cards.forEach((card) => {
+    urls.push(card.imageUrl || cardZoomUrl(getSeries(card.series).folder, card.name))
+  })
+  badges.forEach((badge) => {
+    urls.push(badgeZoomUrl(BADGE_SERIES.folder, badge.name))
+  })
+  figures.forEach((figure) => {
+    urls.push(...figureKeyframeUrls(FIGURE_SERIES.folder, figure.name))
+  })
+  return [...new Set(urls)]
+}
+
+// 手办转台的其余帧（关键帧之后继续在后台补齐）
+function collectionFigureRestUrls(records = []) {
+  const { figures } = ownedAssetLists(records)
+  const step = Math.max(1, Math.round(FIGURE_FRAME_COUNT / 8))
+  const urls = []
+  figures.forEach((figure) => {
+    figureFrames(FIGURE_SERIES.folder, figure.name).forEach((url, index) => {
+      if (index % step !== 0) urls.push(url)
+    })
+  })
+  return [...new Set(urls)]
+}
+
+// 收藏页内容就绪后调用：先把列表图备齐，再立即准备放大资源，最后补齐手办其余帧
+export function preloadCollectionAssets(records = []) {
+  if (typeof window === 'undefined') return Promise.resolve()
+  const firstBatch = [...collectionDisplayUrls(records), ...collectionZoomUrls(records)]
+  if (firstBatch.length === 0) return Promise.resolve()
+  const ready = preloadImages(firstBatch, { concurrency: 4 })
+  if (isLiteConnection()) return ready
+  const rest = collectionFigureRestUrls(records)
+  if (rest.length === 0) return ready
+  return ready.then(() => preloadImages(rest, { concurrency: 4 }))
 }
 
 function warmUpData() {
@@ -108,15 +178,15 @@ function warmUpData() {
     fetchCache(key, loader).catch(() => {})
   })
 
-  // 收藏记录回来后，空闲时为已拥有展品预加载轻量缩略图
+  // 收藏记录回来后，空闲时先预加载已拥有展品的列表缩略图（放大资源等进收藏页再按顺序补齐）
   fetchCache(CACHE_KEYS.collectionRecords, listCollectionRecords)
     .then((records) => {
       if (isLiteConnection()) return
-      const urls = ownedThumbUrls(records)
+      const urls = collectionDisplayUrls(records)
       if (urls.length === 0) return
       whenIdle(() => {
         preloadImages(urls, { concurrency: 4 })
-      }, { timeout: 1200 })
+      }, { timeout: 600 })
     })
     .catch(() => {})
 }

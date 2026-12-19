@@ -32,6 +32,11 @@ export function cardThumbUrl(folder, name) {
   return artUrl('卡面', folder, 'thumb', `${name}.webp`)
 }
 
+// 放大查看用的轻量版卡面（比原图小一半以上，放大瞬间即可显示）
+export function cardZoomUrl(folder, name) {
+  return artUrl('卡面', folder, 'zoom', `${name}.webp`)
+}
+
 // 徽章候选地址：同样是「系列文件夹 + 徽章名」
 export function badgeArtCandidates(folder, name) {
   return IMAGE_EXTS.map((ext) => artUrl('徽章', folder, `${name}.${ext}`))
@@ -39,6 +44,10 @@ export function badgeArtCandidates(folder, name) {
 
 export function badgeThumbUrl(folder, name) {
   return artUrl('徽章', folder, 'thumb', `${name}.webp`)
+}
+
+export function badgeZoomUrl(folder, name) {
+  return artUrl('徽章', folder, 'zoom', `${name}.webp`)
 }
 
 // 手办转台：美术/手办/<系列>/<手办名>/spin-00.webp … spin-47.webp

@@ -5,9 +5,9 @@ export const UNBOX_MIN_MS = 540
 export const UNBOX_LEAVE_MS = 150
 
 const ICONS = {
-  card: '盲卡.png',
-  bag: '盲袋.png',
-  box: '盲盒.png',
+  card: '盲卡.webp',
+  bag: '盲袋.webp',
+  box: '盲盒.webp',
 }
 
 // 每个图标沿撕开线切成上下两块：上块飞走，下块轻微后仰
@@ -49,7 +49,7 @@ const SPARKS = [
 export default function UnboxAnimation({ kind = 'card', count = 1, label = '', leaving = false }) {
   const icon = ICONS[kind] || ICONS.card
   const config = PIECES[kind] || PIECES.card
-  const src = `${iconUrl(icon)}?v=2`
+  const src = iconUrl(icon)
 
   return (
     <div

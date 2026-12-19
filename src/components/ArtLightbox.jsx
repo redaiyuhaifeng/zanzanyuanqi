@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import FigureSpin from './FigureSpin'
 
 // 放大看展品：卡面/徽章弹大图（跟鼠标倾斜 + 高光），手办换成可拖动旋转的伪 3D
@@ -8,9 +8,18 @@ export default function ArtLightbox({
   kind = 'card',
   name = '',
   src = '',
+  fallbacks = [],
   views = [],
 }) {
   const frameRef = useRef(null)
+  const [srcIndex, setSrcIndex] = useState(0)
+
+  useEffect(() => {
+    setSrcIndex(0)
+  }, [open, src])
+
+  const sources = [src, ...fallbacks].filter(Boolean)
+  const activeSrc = sources[Math.min(srcIndex, Math.max(0, sources.length - 1))] || ''
 
   useEffect(() => {
     if (!open) return undefined
@@ -43,7 +52,7 @@ export default function ArtLightbox({
 
   const isFigure = kind === 'figure'
   if (!open) return null
-  if (!isFigure && !src) return null
+  if (!isFigure && !activeSrc) return null
 
   const isBadge = kind === 'badge'
   // 徽章是个圆盘，转得明显一点才看得出立体；卡面还是收着，避免晃眼
@@ -52,11 +61,11 @@ export default function ArtLightbox({
   // 高光层整体套一层遮罩：遮罩尺寸跟图片框完全一致，光才只落在画面本身，
   // 不会因为反光条比画面更宽而在图外露出发白的方块
   const maskStyle = {
-    maskImage: `url("${src}")`,
+    maskImage: `url("${activeSrc}")`,
     maskRepeat: 'no-repeat',
     maskSize: '100% 100%',
     maskPosition: 'center',
-    WebkitMaskImage: `url("${src}")`,
+    WebkitMaskImage: `url("${activeSrc}")`,
     WebkitMaskRepeat: 'no-repeat',
     WebkitMaskSize: '100% 100%',
     WebkitMaskPosition: 'center',
@@ -126,9 +135,11 @@ export default function ArtLightbox({
           }}
         >
           <img
-            src={src}
+            src={activeSrc}
             alt={name}
             draggable={false}
+            decoding="async"
+            onError={() => setSrcIndex((i) => i + 1)}
             className={[
               'block h-auto w-auto select-none object-contain',
               kind === 'badge'

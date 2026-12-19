@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getSeries, RARITY_META } from '../data/cards'
-import { cardArtCandidates, cardThumbUrl } from '../lib/assets'
+import { cardArtCandidates, cardThumbUrl, cardZoomUrl } from '../lib/assets'
 
 // 展柜里的一张卡：未获得是灰暗卡背，已获得跟着鼠标做伪 3D 倾斜 + 高光扫过
 export default function ShowroomCard({ card, owned, onOpen }) {
@@ -15,6 +15,10 @@ export default function ShowroomCard({ card, owned, onOpen }) {
         cardThumbUrl(getSeries(card.series).folder, card.name),
         ...fullCandidates,
       ]
+  // 放大先加载轻量放大图，缺失时再回退到原图
+  const zoomCandidates = card.imageUrl
+    ? [card.imageUrl]
+    : [cardZoomUrl(getSeries(card.series).folder, card.name), ...fullCandidates]
   const [tryIndex, setTryIndex] = useState(0)
   const cardRef = useRef(null)
 
@@ -56,7 +60,8 @@ export default function ShowroomCard({ card, owned, onOpen }) {
               onOpen?.({
                 kind: 'card',
                 name: card.name,
-                src: fullCandidates[Math.min(tryIndex, fullCandidates.length - 1)],
+                src: zoomCandidates[0],
+                fallbacks: zoomCandidates.slice(1),
               })
             }
             aria-label={`查看 ${card.name}`}

@@ -17,7 +17,7 @@ import {
 import { listCollectionRecords } from '../lib/api'
 import { INNER_BACKGROUND_URL } from '../lib/assets'
 import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
-import { figureKeyframeUrls, preloadImages, whenIdle } from '../lib/preload'
+import { preloadCollectionAssets } from '../lib/preload'
 
 function EmptyRoom() {
   return (
@@ -102,30 +102,18 @@ export default function Showroom() {
     [ownedFigures],
   )
 
-  // 切到手办展室时，只为已拥有手办预加载 8 个关键帧，打开转台更快转起来；
-  // 完整 48 帧留到真正打开转台后再按需加载，避免一进收藏就下载大量图片
+  // 内容出来后立即按“列表图 → 放大资源 → 手办其余帧”的顺序在后台准备，
+  // 点开放大 / 转台时资源已在缓存里，不用干等
   useEffect(() => {
-    if (tab !== 'figure' || figureList.length === 0) return undefined
-    const artFigures = figureList.filter((figure) => figure.hasArt)
-    if (artFigures.length === 0) return undefined
-    const connection = typeof navigator !== 'undefined' ? navigator.connection : null
-    const lite =
-      Boolean(connection?.saveData) || /(^|-)2g$/.test(connection?.effectiveType || '')
-    if (lite) return undefined
-
     let cancelled = false
-    const urls = artFigures.flatMap((figure) =>
-      figureKeyframeUrls(FIGURE_SERIES.folder, figure.name),
-    )
-    const cancelIdle = whenIdle(() => {
-      if (cancelled) return
-      preloadImages(urls, { concurrency: 4 })
-    }, { timeout: 600 })
+    const frame = requestAnimationFrame(() => {
+      if (!cancelled) preloadCollectionAssets(records)
+    })
     return () => {
       cancelled = true
-      cancelIdle?.()
+      cancelAnimationFrame(frame)
     }
-  }, [tab, figureList])
+  }, [records])
 
   // 收藏积分：记录分数累加，每满 100 分升一级，Lv.1 起步
   const totalPoints = useMemo(
@@ -350,6 +338,7 @@ export default function Showroom() {
         kind={view?.kind}
         name={view?.name}
         src={view?.src}
+        fallbacks={view?.fallbacks}
         views={view?.views}
         onClose={() => setView(null)}
       />
