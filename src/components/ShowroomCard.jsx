@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { getSeries, RARITY_META } from '../data/cards'
-import { cardArtCandidates } from '../lib/assets'
+import { cardArtCandidates, cardThumbUrl } from '../lib/assets'
 
 // 展柜里的一张卡：未获得是灰暗卡背，已获得跟着鼠标做伪 3D 倾斜 + 高光扫过
 export default function ShowroomCard({ card, owned, onOpen }) {
   const meta = RARITY_META[card.rarity]
-  const candidates = card.imageUrl
+  const fullCandidates = card.imageUrl
     ? [card.imageUrl]
     : cardArtCandidates(getSeries(card.series).folder, card.name)
+  // 列表先加载小缩略图，缩略图缺失时再回退到原图
+  const candidates = card.imageUrl
+    ? [card.imageUrl]
+    : [
+        cardThumbUrl(getSeries(card.series).folder, card.name),
+        ...fullCandidates,
+      ]
   const [tryIndex, setTryIndex] = useState(0)
   const cardRef = useRef(null)
 
@@ -46,7 +53,11 @@ export default function ShowroomCard({ card, owned, onOpen }) {
             data-preview-allow
             ref={cardRef}
             onClick={() =>
-              onOpen?.({ kind: 'card', name: card.name, src: candidates[tryIndex] })
+              onOpen?.({
+                kind: 'card',
+                name: card.name,
+                src: fullCandidates[Math.min(tryIndex, fullCandidates.length - 1)],
+              })
             }
             aria-label={`查看 ${card.name}`}
             onMouseMove={handleMove}
@@ -67,6 +78,8 @@ export default function ShowroomCard({ card, owned, onOpen }) {
               <img
                 src={candidates[tryIndex]}
                 alt={card.name}
+                loading="lazy"
+                decoding="async"
                 className="absolute inset-0 h-full w-full object-contain"
                 onError={() => setTryIndex((i) => i + 1)}
               />

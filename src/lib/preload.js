@@ -1,5 +1,6 @@
-// 全局预加载：页面背景、收藏展品图、各模块数据都在登录后的空闲时间提前拉好，
-// 这样切换模块和打开看板 / 放大查看时都能直接命中缓存。
+// 全局预加载：登录后尽早并行拉取各模块数据并预加载页面背景；
+// 收藏展品只在拿到收藏记录后，空闲时预加载已拥有展品的缩略图，
+// 原图和手办完整帧留给真正打开放大 / 转台时再按需加载。
 import {
   listCollectionRecords,
   listDayCheckins,
@@ -15,44 +16,20 @@ import { toKey } from './checkin'
 import { CACHE_KEYS, exploreCacheKey, fetchCache } from './cache'
 import {
   FIGURE_FRAME_COUNT,
-  badgeArtCandidates,
   backgroundUrl,
-  cardArtCandidates,
+  badgeThumbUrl,
+  cardThumbUrl,
   figureFrameUrl,
-  iconUrl,
+  figureThumbUrl,
   preloadImage,
 } from './assets'
 import { CARDS, getSeries } from '../data/cards'
 import { BADGES, BADGE_SERIES, FIGURE_SERIES } from '../data/collection'
 
-// 背景图已去重：除封面外其它页面共用 内页.jpg
+// 背景图已去重：今日.jpg 用于封面，内页.jpg 用于其它模块
 export const BACKGROUND_URLS = ['今日.jpg', '内页.jpg'].map((file) => backgroundUrl(file))
 
-export const ICON_URLS = ['盲卡.png', '盲袋.png', '盲盒.png'].map((file) => `${iconUrl(file)}?v=2`)
-
-export const CARD_ART_URLS = CARDS.map(
-  (card) =>
-    card.imageUrl || cardArtCandidates(getSeries(card.series).folder, card.name)[0],
-)
-
-export const BADGE_ART_URLS = BADGES.map(
-  (badge) => badgeArtCandidates(BADGE_SERIES.folder, badge.name)[0],
-)
-
-const FIGURE_ITEMS = FIGURE_SERIES.items.filter((figure) => figure.hasArt)
-
-export const FIGURE_COVER_URLS = FIGURE_ITEMS.map((figure) =>
-  figureFrameUrl(FIGURE_SERIES.folder, figure.name, 0),
-)
-
-export const BOARD_ART_URLS = [
-  ...CARD_ART_URLS,
-  ...BADGE_ART_URLS,
-  ...FIGURE_COVER_URLS,
-  ...ICON_URLS,
-]
-
-// 与 FigureSpin 首屏一致的 8 个关键帧，放大打开转台时不用等
+// 与 FigureSpin 首屏一致的 8 个关键帧，打开转台时先加载这几帧
 export function figureKeyframeUrls(series, name, count = FIGURE_FRAME_COUNT) {
   const step = Math.max(1, Math.round(count / 8))
   const urls = []
@@ -61,10 +38,6 @@ export function figureKeyframeUrls(series, name, count = FIGURE_FRAME_COUNT) {
   }
   return urls
 }
-
-export const FIGURE_KEYFRAME_URLS = FIGURE_ITEMS.flatMap((figure) =>
-  figureKeyframeUrls(FIGURE_SERIES.folder, figure.name),
-)
 
 // 在浏览器空闲时执行；返回取消函数
 export function whenIdle(callback, { timeout = 1200 } = {}) {
@@ -94,6 +67,32 @@ function isLiteConnection() {
   return Boolean(connection.saveData) || /(^|-)2g$/.test(connection.effectiveType || '')
 }
 
+const CARD_BY_ID = new Map(CARDS.map((card) => [card.id, card]))
+const BADGE_BY_ID = new Map(BADGES.map((badge) => [badge.id, badge]))
+const FIGURE_BY_ID = new Map(FIGURE_SERIES.items.map((figure) => [figure.id, figure]))
+
+// 只收集已拥有展品的缩略图地址
+function ownedThumbUrls(records = []) {
+  const urls = new Set()
+  for (const record of records) {
+    if (record.item_type === 'card') {
+      const card = CARD_BY_ID.get(record.item_id)
+      if (!card) continue
+      urls.add(
+        card.imageUrl ||
+          cardThumbUrl(getSeries(card.series).folder, card.name),
+      )
+    } else if (record.item_type === 'badge') {
+      const badge = BADGE_BY_ID.get(record.item_id)
+      if (badge) urls.add(badgeThumbUrl(BADGE_SERIES.folder, badge.name))
+    } else if (record.item_type === 'figure') {
+      const figure = FIGURE_BY_ID.get(record.item_id)
+      if (figure?.hasArt) urls.add(figureThumbUrl(FIGURE_SERIES.folder, figure.name))
+    }
+  }
+  return [...urls]
+}
+
 function warmUpData() {
   const jobs = [
     [CACHE_KEYS.routines, listRoutines],
@@ -102,26 +101,29 @@ function warmUpData() {
     [CACHE_KEYS.projectSteps, listProjectSteps],
     [CACHE_KEYS.dayCheckins, listDayCheckins],
     [CACHE_KEYS.energyLedger, listEnergyLedger],
-    [CACHE_KEYS.collectionRecords, listCollectionRecords],
     [CACHE_KEYS.shopItems, listShopItems],
     [exploreCacheKey(toKey(new Date())), loadExploreState],
   ]
   jobs.forEach(([key, loader]) => {
     fetchCache(key, loader).catch(() => {})
   })
+
+  // 收藏记录回来后，空闲时为已拥有展品预加载轻量缩略图
+  fetchCache(CACHE_KEYS.collectionRecords, listCollectionRecords)
+    .then((records) => {
+      if (isLiteConnection()) return
+      const urls = ownedThumbUrls(records)
+      if (urls.length === 0) return
+      whenIdle(() => {
+        preloadImages(urls, { concurrency: 4 })
+      }, { timeout: 1200 })
+    })
+    .catch(() => {})
 }
 
 export function warmUpApp() {
   if (typeof window === 'undefined') return
   // 背景图最优先：立即预加载并解码，切页时直接命中缓存
   BACKGROUND_URLS.forEach((url) => preloadImage(url))
-
-  whenIdle(warmUpData, { timeout: 400 })
-
-  whenIdle(() => {
-    if (isLiteConnection()) return
-    preloadImages(BOARD_ART_URLS, { concurrency: 4 }).then(() => {
-      preloadImages(FIGURE_KEYFRAME_URLS, { concurrency: 4 })
-    })
-  }, { timeout: 1500 })
+  warmUpData()
 }

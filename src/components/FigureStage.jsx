@@ -1,5 +1,5 @@
-import { useMemo, useRef } from 'react'
-import { FIGURE_BASELINE, figureFrames, iconUrl } from '../lib/assets'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { FIGURE_BASELINE, figureFrames, figureThumbUrl, iconUrl } from '../lib/assets'
 
 const BOX_ART = `${iconUrl('盲盒.png')}?v=2`
 
@@ -11,7 +11,10 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
     () => (figure.hasArt ? figureFrames(series, figure.name) : []),
     [figure.hasArt, figure.name, series],
   )
+  const [coverError, setCoverError] = useState(false)
+  useEffect(() => setCoverError(false), [figure.name, series])
   const hasArt = owned && views.length > 0
+  const coverSrc = coverError ? views[0] : figureThumbUrl(series, figure.name)
 
   function handleMove(event) {
     const el = stageRef.current
@@ -65,9 +68,12 @@ export default function FigureStage({ figure, series, owned, onOpen }) {
                   style={{ transform: 'translateX(var(--shift, 0px))' }}
                 >
                   <img
-                    src={views[0]}
+                    src={coverSrc}
                     alt={figure.name}
                     draggable={false}
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => setCoverError(true)}
                     className="block h-[172px] w-auto max-w-none select-none drop-shadow-[0_10px_14px_rgba(120,90,60,0.28)]"
                     // 帧图下方有一段透明边，往下推一点，脚才踩在盒口上
                     style={{ transform: `translateY(${FIGURE_BASELINE * 100}%)` }}

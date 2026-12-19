@@ -27,9 +27,18 @@ export function cardArtCandidates(folder, name) {
   return IMAGE_EXTS.map((ext) => artUrl('卡面', folder, `${name}.${ext}`))
 }
 
+// 展室列表用的轻量缩略图（原图留给放大查看）
+export function cardThumbUrl(folder, name) {
+  return artUrl('卡面', folder, 'thumb', `${name}.webp`)
+}
+
 // 徽章候选地址：同样是「系列文件夹 + 徽章名」
 export function badgeArtCandidates(folder, name) {
   return IMAGE_EXTS.map((ext) => artUrl('徽章', folder, `${name}.${ext}`))
+}
+
+export function badgeThumbUrl(folder, name) {
+  return artUrl('徽章', folder, 'thumb', `${name}.webp`)
 }
 
 // 手办转台：美术/手办/<系列>/<手办名>/spin-00.webp … spin-47.webp
@@ -44,6 +53,11 @@ export function figureFrameUrl(series, name, index) {
 
 export function figureFrames(series, name, count = FIGURE_FRAME_COUNT) {
   return Array.from({ length: count }, (_, index) => figureFrameUrl(series, name, index))
+}
+
+// 展台列表用的封面缩略图（完整 48 帧留给拖拽旋转）
+export function figureThumbUrl(series, name) {
+  return artUrl('手办', series, name, 'thumb.webp')
 }
 
 export const backgroundUrl = (name) => artUrl('背景', name)

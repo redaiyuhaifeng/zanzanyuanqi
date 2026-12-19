@@ -25,7 +25,10 @@ function spaFallback() {
 // 不必等 JS 执行、React 挂载后才开始下载；切页时直接命中缓存不再闪
 function preloadPageArt() {
   let base = '/'
-  const backgrounds = [{ file: '今日.jpg', priority: 'high' }]
+  const backgrounds = [
+    { file: '今日.jpg', priority: 'high' },
+    { file: '内页.jpg', priority: 'low' },
+  ]
   return {
     name: 'preload-page-art',
     configResolved(config) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { badgeArtCandidates } from '../lib/assets'
+import { badgeArtCandidates, badgeThumbUrl } from '../lib/assets'
 
 // 徽章位：有图时直接显示徽章图，未获得只做灰度压暗；没图时退回线稿占位
 function MedalOutline({ className }) {
@@ -14,7 +14,9 @@ function MedalOutline({ className }) {
 }
 
 export default function BadgeSlot({ badge, folder, owned, onOpen }) {
-  const candidates = badgeArtCandidates(folder, badge.name)
+  const fullCandidates = badgeArtCandidates(folder, badge.name)
+  // 列表先加载小缩略图，缺失时再回退到原图
+  const candidates = [badgeThumbUrl(folder, badge.name), ...fullCandidates]
   const [tryIndex, setTryIndex] = useState(0)
 
   useEffect(() => {
@@ -28,6 +30,8 @@ export default function BadgeSlot({ badge, folder, owned, onOpen }) {
       <img
         src={candidates[tryIndex]}
         alt={badge.name}
+        loading="lazy"
+        decoding="async"
         className={[
           'absolute inset-0 h-full w-full object-contain',
           'transition-all duration-300 ease-out',
@@ -64,7 +68,11 @@ export default function BadgeSlot({ badge, folder, owned, onOpen }) {
               type="button"
               data-preview-allow
               onClick={() =>
-                onOpen?.({ kind: 'badge', name: badge.name, src: candidates[tryIndex] })
+                onOpen?.({
+                  kind: 'badge',
+                  name: badge.name,
+                  src: fullCandidates[Math.min(tryIndex, fullCandidates.length - 1)],
+                })
               }
               aria-label={`查看 ${badge.name}`}
               className="relative block aspect-square w-full cursor-zoom-in p-0"

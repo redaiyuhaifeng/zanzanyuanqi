@@ -15,7 +15,7 @@ import {
   SHOWROOMS,
 } from '../data/collection'
 import { listCollectionRecords } from '../lib/api'
-import { INNER_BACKGROUND_URL, figureFrames, preloadImage } from '../lib/assets'
+import { INNER_BACKGROUND_URL } from '../lib/assets'
 import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
 import { figureKeyframeUrls, preloadImages, whenIdle } from '../lib/preload'
 
@@ -102,31 +102,30 @@ export default function Showroom() {
     [ownedFigures],
   )
 
-  // 已获得的手办：关键帧立刻预加载，放大秒开；其余帧空闲时后台补齐，拖动转台不卡顿
+  // 切到手办展室时，只为已拥有手办预加载 8 个关键帧，打开转台更快转起来；
+  // 完整 48 帧留到真正打开转台后再按需加载，避免一进收藏就下载大量图片
   useEffect(() => {
-    if (figureList.length === 0) return undefined
+    if (tab !== 'figure' || figureList.length === 0) return undefined
     const artFigures = figureList.filter((figure) => figure.hasArt)
-    artFigures.forEach((figure) => {
-      figureKeyframeUrls(FIGURE_SERIES.folder, figure.name).forEach((url) => preloadImage(url))
-    })
-
-    let cancelled = false
+    if (artFigures.length === 0) return undefined
     const connection = typeof navigator !== 'undefined' ? navigator.connection : null
     const lite =
       Boolean(connection?.saveData) || /(^|-)2g$/.test(connection?.effectiveType || '')
-    const run = () => {
-      if (cancelled || lite) return
-      const urls = artFigures.flatMap((figure) =>
-        figureFrames(FIGURE_SERIES.folder, figure.name),
-      )
+    if (lite) return undefined
+
+    let cancelled = false
+    const urls = artFigures.flatMap((figure) =>
+      figureKeyframeUrls(FIGURE_SERIES.folder, figure.name),
+    )
+    const cancelIdle = whenIdle(() => {
+      if (cancelled) return
       preloadImages(urls, { concurrency: 4 })
-    }
-    const cancelIdle = whenIdle(run, { timeout: 1800 })
+    }, { timeout: 600 })
     return () => {
       cancelled = true
       cancelIdle?.()
     }
-  }, [figureList])
+  }, [tab, figureList])
 
   // 收藏积分：记录分数累加，每满 100 分升一级，Lv.1 起步
   const totalPoints = useMemo(
