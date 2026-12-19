@@ -16,6 +16,8 @@ const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUB
 const SERVICE_KEY =
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || ''
 
+// 规则数值对照（修改需同步）：免费 AI 1 次/天、守护者 AI 5 次/天、加成类型 checkin
+// 对应位置：src/lib/membership.js、supabase/functions/wbs-suggest/index.ts、supabase/schema.sql（save_day_checkin）
 const AI_FEATURE = 'wbs_suggest'
 const BONUS_TYPE = 'checkin'
 const FREE_AI_LIMIT = 1

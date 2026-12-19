@@ -13,6 +13,3 @@ export function dueLabel(key) {
   const [year, month, day] = key.split('-').map(Number)
   return year === new Date().getFullYear() ? `${month} 月 ${day} 日` : `${year}/${month}/${day}`
 }
-
-// 'YYYY-MM-DD' 字符串直接比大小即可判断过期
-export const isOverdue = (key) => Boolean(key) && key < toKey(new Date())

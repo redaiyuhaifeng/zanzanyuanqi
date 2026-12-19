@@ -35,8 +35,6 @@ export const RARITY_META = {
   },
 }
 
-export const RARITY_ORDER = ['common', 'rare', 'limited']
-
 // 稀有度先统一按「普通」处理：抽取概率均等，等所有者定好分档再改这里
 // 品质：normal 普通 / energy 元气（影响收藏积分与名称样式）
 const CARD = (id, name, series, quality = 'normal') => ({
@@ -78,15 +76,6 @@ export const CARDS = [
   CARD('zodiac-12', '双鱼座', 'zodiac'),
 ]
 
-export const CARD_MAP = CARDS.reduce((acc, card) => {
-  acc[card.id] = card
-  return acc
-}, {})
-
-export function getCard(cardId) {
-  return CARD_MAP[cardId]
-}
-
 export function getSeries(key) {
   return SERIES.find((item) => item.key === key) || SERIES[0]
 }
@@ -94,5 +83,3 @@ export function getSeries(key) {
 export function cardsOfSeries(key) {
   return CARDS.filter((card) => card.series === key)
 }
-
-export const TOTAL_CARDS = CARDS.length

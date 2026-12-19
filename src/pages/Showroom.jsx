@@ -15,8 +15,8 @@ import {
   SHOWROOMS,
 } from '../data/collection'
 import { listCollectionRecords } from '../lib/api'
-import { backgroundUrl, figureFrames, preloadImage } from '../lib/assets'
-import { CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
+import { INNER_BACKGROUND_URL, figureFrames, preloadImage } from '../lib/assets'
+import { CACHE_FRESH_MS, CACHE_KEYS, hasCache, peekCache, refreshCache } from '../lib/cache'
 import { figureKeyframeUrls, preloadImages, whenIdle } from '../lib/preload'
 
 function EmptyRoom() {
@@ -39,7 +39,9 @@ export default function Showroom() {
   const progressTimerRef = useRef(null)
 
   const load = useCallback(async () => {
-    const next = await refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords)
+    const next = await refreshCache(CACHE_KEYS.collectionRecords, listCollectionRecords, {
+      maxAge: CACHE_FRESH_MS,
+    })
     setRecords(next)
   }, [])
 
@@ -144,7 +146,7 @@ export default function Showroom() {
         className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
         style={{
           right: 'var(--lock-gutter, 0px)',
-          backgroundImage: `url(${backgroundUrl('收藏.jpg')})`,
+          backgroundImage: `url(${INNER_BACKGROUND_URL})`,
         }}
       />
       <div

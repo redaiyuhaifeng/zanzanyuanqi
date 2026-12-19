@@ -18,13 +18,13 @@ export function AuthProvider({ children }) {
 
   const previewUser = useMemo(
     () =>
-      isPreview
+      IS_PREVIEW_SNAPSHOT && isPreview
         ? { id: PREVIEW_USER_ID, email: 'preview@zanzan.local', user_metadata: {} }
         : null,
     [isPreview],
   )
   const previewDemoProfile = useMemo(
-    () => (isPreview ? previewProfile() : null),
+    () => (IS_PREVIEW_SNAPSHOT && isPreview ? previewProfile() : null),
     [isPreview],
   )
 
@@ -84,7 +84,7 @@ export function AuthProvider({ children }) {
   }, [session])
 
   const refreshProfile = useCallback(async () => {
-    if (isPreview) return previewProfile()
+    if (IS_PREVIEW_SNAPSHOT && isPreview) return previewProfile()
     if (!session?.user) return null
     const row = await getProfile(session.user.id)
     setProfile(row)

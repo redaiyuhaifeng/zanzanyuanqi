@@ -5,6 +5,7 @@ import { usePreview } from '../context/PreviewContext'
 import { mountCanvas } from '../canvas/engine'
 import { createCanvasStore } from '../canvas/storage'
 import { CANVAS_SHELL_HTML } from '../canvas/shell'
+import { IS_PREVIEW_SNAPSHOT } from '../lib/preview'
 import { isGuardian } from '../lib/membership'
 import { previewCanvasData } from '../lib/previewData'
 
@@ -26,17 +27,17 @@ export default function Canvas() {
   const [errorText, setErrorText] = useState('')
   const [attempt, setAttempt] = useState(0)
   const engineRef = useRef(null)
-  const allowed = isPreview || isGuardian(profile)
+  const allowed = (IS_PREVIEW_SNAPSHOT && isPreview) || isGuardian(profile)
 
   useEffect(() => {
     if (!userId) return undefined
-    if (!isPreview && (profileLoading || !allowed)) return undefined
+    if (!(IS_PREVIEW_SNAPSHOT && isPreview) && (profileLoading || !allowed)) return undefined
     let cancelled = false
     let engine = null
     setPhase('loading')
     setErrorText('')
 
-    if (isPreview) {
+    if (IS_PREVIEW_SNAPSHOT && isPreview) {
       // 预览画布：注入演示节点，存储层为空实现，不读写 Supabase
       const noopStore = { scheduleSave() {}, flush() {}, dispose() {} }
       engine = mountCanvas({ userId, store: noopStore, data: previewCanvasData() })
@@ -78,7 +79,7 @@ export default function Canvas() {
     }
   }, [userId, attempt, isPreview, profileLoading, allowed])
 
-  if (!isPreview && profileLoading) {
+  if (!(IS_PREVIEW_SNAPSHOT && isPreview) && profileLoading) {
     return (
       <div id="canvas-page">
         <div className="canvas-status">
@@ -126,7 +127,7 @@ export default function Canvas() {
           </div>
         </div>
       ) : null}
-      {phase === 'ready' && isPreview ? (
+      {phase === 'ready' && IS_PREVIEW_SNAPSHOT && isPreview ? (
         <div
           onClick={showPreviewGate}
           onDoubleClick={(event) => {

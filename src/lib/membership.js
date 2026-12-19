@@ -1,4 +1,7 @@
 // 买断制会员体系：等级、权益文案与前后端共用的额度常量
+// 规则数值对照（修改需同步）：免费 AI 1 次/天、守护者 AI 5 次/天、守护者打卡加成 +5、加成类型 checkin、功能标识 wbs_suggest
+// 对应位置：src/lib/membership.js、supabase/functions/wbs-suggest/index.ts、
+//           supabase/functions/admin-users/index.ts、supabase/schema.sql（save_day_checkin / consume_ai_usage）
 export const FREE_AI_LIMIT = 1
 export const GUARDIAN_AI_LIMIT = 5
 export const GUARDIAN_DAILY_BONUS = 5
@@ -12,8 +15,6 @@ export const TIER_LABELS = {
 
 export const SOURCE_LABELS = {
   manual: '管理员手动开通',
-  redeem_code: '兑换码',
-  demo: '演示',
 }
 
 export const GUARDIAN_BENEFITS = [

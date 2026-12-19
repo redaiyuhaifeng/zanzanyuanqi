@@ -11,7 +11,7 @@ import {
   adminUpdateNote,
 } from '../lib/admin'
 import { isGuardian, sourceLabel, tierLabel } from '../lib/membership'
-import { backgroundUrl } from '../lib/assets'
+import { INNER_BACKGROUND_URL } from '../lib/assets'
 
 const ACTION_LABELS = {
   open: '开通会员',
@@ -581,7 +581,7 @@ function AdminPanel() {
         className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
         style={{
           right: 'var(--lock-gutter, 0px)',
-          backgroundImage: `url(${backgroundUrl('我的.jpg')})`,
+          backgroundImage: `url(${INNER_BACKGROUND_URL})`,
         }}
       />
       <div

@@ -3,9 +3,9 @@ import { useAuth } from '../context/AuthContext'
 import ExploreGridPanel from '../components/ExploreGridPanel'
 import ExploreLotteryPanel from '../components/ExploreLotteryPanel'
 import Toast from '../components/Toast'
-import { backgroundUrl } from '../lib/assets'
+import { INNER_BACKGROUND_URL } from '../lib/assets'
 import { exploreErrorMessage, loadExploreState } from '../lib/explore'
-import { exploreCacheKey, peekCache, refreshCache, setCache } from '../lib/cache'
+import { CACHE_FRESH_MS, exploreCacheKey, peekCache, refreshCache, setCache } from '../lib/cache'
 import { toKey } from '../lib/checkin'
 import { GRID_DAILY_LIMIT } from '../data/explore'
 
@@ -214,7 +214,7 @@ export default function Explore() {
 
   const reload = useCallback(async () => {
     const mutationToken = localMutationRef.current
-    const state = await refreshCache(cacheKey, loadExploreState)
+    const state = await refreshCache(cacheKey, loadExploreState, { maxAge: CACHE_FRESH_MS })
     const next = { grids: state.grids ?? [], lottery: state.lottery ?? null }
     // 刷新期间本地刚刮开 / 打勾，忽略这次旧结果
     if (localMutationRef.current !== mutationToken) return state
@@ -297,7 +297,7 @@ export default function Explore() {
         className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
         style={{
           right: 'var(--lock-gutter, 0px)',
-          backgroundImage: `url(${backgroundUrl('打卡.jpg')})`,
+          backgroundImage: `url(${INNER_BACKGROUND_URL})`,
         }}
       />
       <div

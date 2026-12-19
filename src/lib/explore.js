@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { getProfile } from './api'
-import { blockPreviewAction, isPreviewActive } from './preview'
+import { IS_PREVIEW_SNAPSHOT, blockPreviewAction, isPreviewActive } from './preview'
 import { previewExploreState } from './previewData'
 import { toKey } from './checkin'
 import {
@@ -24,7 +24,7 @@ function todayKey() {
 export function exploreErrorMessage(error) {
   const message = error?.message || '操作失败，请稍后再试'
   if (error?.code === '42P01' || /relation .* does not exist/i.test(message)) {
-    return '探索还差数据库表：请在 Supabase → SQL Editor 里运行 supabase/schema.sql（第 11 节，可重复执行）'
+    return '探索功能暂时不可用，请稍后再试'
   }
   return message
 }
@@ -70,30 +70,55 @@ async function expireStale(today) {
 }
 
 export async function loadExploreState() {
-  if (isPreviewActive()) return previewExploreState()
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return previewExploreState()
   const today = todayKey()
-  await expireStale(today)
 
+  // 把「今天的记录」和「之前还没作废的进行中记录」一次读出来：
+  // 只有确实存在过期记录时才写库作废，平时打开探索页不再白跑两条更新
   const [gridResult, lotteryResult] = await Promise.all([
     supabase
       .from('explore_grids')
       .select('*')
-      .eq('day', today)
+      .or(`day.eq.${today},and(status.eq.active,day.lt.${today})`)
       .order('created_at', { ascending: true }),
     supabase
       .from('explore_lotteries')
       .select('*')
-      .eq('day', today)
-      .maybeSingle(),
+      .or(`day.eq.${today},and(status.eq.active,day.lt.${today})`),
   ])
   if (gridResult.error) throw gridResult.error
   if (lotteryResult.error) throw lotteryResult.error
 
-  return {
-    today,
-    grids: gridResult.data ?? [],
-    lottery: lotteryResult.data ?? null,
+  const gridRows = gridResult.data ?? []
+  const grids = gridRows.filter((row) => row.day === today)
+  const staleGridIds = gridRows
+    .filter((row) => row.day < today && row.status === 'active')
+    .map((row) => row.id)
+
+  const lotteryRows = lotteryResult.data ?? []
+  const lottery = lotteryRows.find((row) => row.day === today) ?? null
+  const staleLotteryIds = lotteryRows
+    .filter((row) => row.day < today && row.status === 'active')
+    .map((row) => row.id)
+
+  if (staleGridIds.length > 0 || staleLotteryIds.length > 0) {
+    const writes = []
+    if (staleGridIds.length > 0) {
+      writes.push(
+        supabase.from('explore_grids').update({ status: 'expired' }).in('id', staleGridIds),
+      )
+    }
+    if (staleLotteryIds.length > 0) {
+      writes.push(
+        supabase.from('explore_lotteries').update({ status: 'expired' }).in('id', staleLotteryIds),
+      )
+    }
+    const results = await Promise.all(writes)
+    const failed = results.find((result) => result.error)
+    if (failed) throw failed.error
   }
+
+  return { today, grids, lottery }
 }
 
 // ---------------- 九宫格 ----------------
@@ -110,7 +135,7 @@ async function getGrid(gridId) {
 }
 
 export async function createGrid(userId, cells, scratch = false) {
-  if (isPreviewActive()) return blockPreviewAction()
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const today = todayKey()
   await expireStale(today)
 
@@ -160,7 +185,7 @@ export async function createGrid(userId, cells, scratch = false) {
 }
 
 export async function abandonGrid(gridId) {
-  if (isPreviewActive()) return blockPreviewAction()
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const { data, error } = await supabase
     .from('explore_grids')
     .update({ status: 'abandoned', abandoned_at: new Date().toISOString() })
@@ -175,7 +200,7 @@ export async function abandonGrid(gridId) {
 
 // 刮开一格：只有刮刮乐模式，且同时最多两格处于「已刮开未打勾」
 export async function revealGridCell(gridId, index) {
-  if (isPreviewActive()) return blockPreviewAction()
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const grid = await getGrid(gridId)
   if (grid.status !== 'active') throw new Error('这张九宫格已经结束了')
   if (grid.mode !== 'scratch') return grid
@@ -204,7 +229,7 @@ export async function revealGridCell(gridId, index) {
 
 // 打勾：普通模式可取消；刮刮乐只能勾已刮开的格子且不能取消
 export async function checkGridCell(userId, gridId, index) {
-  if (isPreviewActive()) return blockPreviewAction()
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const grid = await getGrid(gridId)
   if (grid.status !== 'active') throw new Error('这张九宫格已经结束了')
 
@@ -264,7 +289,7 @@ async function getLottery(lotteryId) {
 }
 
 export async function createLottery(userId, ticketNo) {
-  if (isPreviewActive()) return blockPreviewAction()
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const today = todayKey()
   await expireStale(today)
 
@@ -296,7 +321,7 @@ export async function createLottery(userId, ticketNo) {
 }
 
 export async function completeLotteryTask(lotteryId, taskId) {
-  if (isPreviewActive()) return blockPreviewAction()
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const lottery = await getLottery(lotteryId)
   if (lottery.status !== 'active') throw new Error('这张彩票已经结束了')
 
@@ -321,7 +346,7 @@ export async function completeLotteryTask(lotteryId, taskId) {
 }
 
 export async function settleLottery(userId, lotteryId) {
-  if (isPreviewActive()) return blockPreviewAction()
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const lottery = await getLottery(lotteryId)
   const storedHits = countLuckyHits(lottery.lucky_numbers || [])
 

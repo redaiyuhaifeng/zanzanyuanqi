@@ -76,6 +76,8 @@ function looksTemplated(parsed) {
 // 首选便宜的快模型；如果账号不认识它（400 model 相关），自动换一次备用模型
 const MODELS = ['deepseek-flash', 'deepseek-v4-pro']
 
+// 规则数值对照（修改需同步）：免费 AI 1 次/天、守护者 AI 5 次/天、功能标识 wbs_suggest
+// 对应位置：src/lib/membership.js、supabase/functions/admin-users/index.ts、supabase/schema.sql（consume_ai_usage）
 const FEATURE = 'wbs_suggest'
 const FREE_LIMIT = 1
 const GUARDIAN_LIMIT = 5

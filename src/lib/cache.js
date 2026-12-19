@@ -4,6 +4,9 @@ const store = new Map() // key -> { data, at }
 const inflight = new Map() // key -> Promise
 const seq = new Map() // key -> 最新一次请求编号，防止旧请求覆盖新数据
 
+// 进入页面时，这个时间窗口内的缓存视为新鲜，直接使用不再重复请求
+export const CACHE_FRESH_MS = 20000
+
 export const CACHE_KEYS = {
   tasks: 'tasks',
   routines: 'routines',
@@ -68,9 +71,13 @@ export function fetchCache(key, loader) {
   return startFetch(key, loader)
 }
 
-// 强制拉取最新数据写回缓存；已有请求时也重新请求，最后一次结果生效
-export function refreshCache(key, loader) {
+// 强制拉取最新数据写回缓存；已有请求时也重新请求，最后一次结果生效。
+// maxAge > 0 时：缓存还在新鲜期内就直接返回，不再重复请求（写操作后不要传 maxAge）
+export function refreshCache(key, loader, { maxAge = 0 } = {}) {
   const entry = store.get(key)
+  if (entry && maxAge > 0 && Date.now() - entry.at < maxAge) {
+    return Promise.resolve(entry.data)
+  }
   if (!entry && inflight.has(key)) return inflight.get(key)
   return startFetch(key, loader)
 }

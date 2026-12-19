@@ -17,8 +17,9 @@ import {
 import { CHECKIN_ENERGY } from '../lib/constants'
 import { GUARDIAN_DAILY_BONUS, isGuardian } from '../lib/membership'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
-import { backgroundUrl } from '../lib/assets'
+import { INNER_BACKGROUND_URL } from '../lib/assets'
 import {
+  CACHE_FRESH_MS,
   CACHE_KEYS,
   hasCache,
   peekCache,
@@ -133,8 +134,9 @@ export default function Todo() {
     const currentKey = toKey(new Date())
     const monthPrefixNow = currentKey.slice(0, 7)
     const mutationToken = checkinMutationRef.current
+    const options = { maxAge: CACHE_FRESH_MS }
     // 打卡单独兜底：表还没建时不该把整页拖垮，给一句能照做的提示
-    const checkinsJob = refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins)
+    const checkinsJob = refreshCache(CACHE_KEYS.dayCheckins, listDayCheckins, options)
       .then((rows) => {
         // 刷新期间本地刚打过卡，忽略这次旧结果，避免把乐观状态盖回去
         if (checkinMutationRef.current !== mutationToken) return
@@ -154,7 +156,7 @@ export default function Todo() {
       .catch((err) => {
         if (checkinsHydratedRef.current) return
         if (err?.code === '42P01' || /relation .* does not exist/i.test(err?.message || '')) {
-          setError('打卡还差一张表：请在 Supabase → SQL Editor 里重新运行 supabase/schema.sql（可重复执行）')
+          setError('打卡数据暂时读取失败，请稍后再试')
         } else {
           setError(`打卡数据读取失败：${err.message}`)
         }
@@ -163,7 +165,7 @@ export default function Todo() {
         setCheckinsLoading(false)
       })
 
-    const ledgerJob = refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger)
+    const ledgerJob = refreshCache(CACHE_KEYS.energyLedger, listEnergyLedger, options)
       .then((ledger) => {
         if (checkinMutationRef.current !== mutationToken) return
         setTotalEarned(earnedFromLedger(ledger))
@@ -173,9 +175,9 @@ export default function Todo() {
       })
 
     const [nextRoutines, nextLogs, nextProjects] = await Promise.all([
-      refreshCache(CACHE_KEYS.routines, listRoutines),
-      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
-      refreshCache(CACHE_KEYS.projects, listProjects),
+      refreshCache(CACHE_KEYS.routines, listRoutines, options),
+      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs, options),
+      refreshCache(CACHE_KEYS.projects, listProjects, options),
     ])
     setRoutines(nextRoutines)
     setLogs(nextLogs)
@@ -468,7 +470,7 @@ export default function Todo() {
         className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
         style={{
           right: 'var(--lock-gutter, 0px)',
-          backgroundImage: `url(${backgroundUrl('打卡.jpg')})`,
+          backgroundImage: `url(${INNER_BACKGROUND_URL})`,
         }}
       />
       <div

@@ -6,8 +6,7 @@ export const PREVIEW_MESSAGE = '注册后可以体验完整功能哦'
 
 // 独立预览快照构建时为 true（见 vite.snapshot.config.js），主站构建恒为 false。
 // 快照固定为 2026-12-18 版本的页面与演示内容，不随主站后续版本更新。
-export const IS_PREVIEW_SNAPSHOT =
-  typeof __PREVIEW_SNAPSHOT__ !== 'undefined' && __PREVIEW_SNAPSHOT__
+export const IS_PREVIEW_SNAPSHOT = __PREVIEW_SNAPSHOT__
 
 let memoryActive = false
 let gateHandler = null
@@ -29,6 +28,8 @@ export function leavePreviewToLogin(mode = 'signin') {
 }
 
 export function isPreviewActive() {
+  // 主站不再承载实时预览，只有独立快照构建里才启用预览态
+  if (!IS_PREVIEW_SNAPSHOT) return false
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       return window.sessionStorage.getItem(STORAGE_KEY) === '1'

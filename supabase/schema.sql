@@ -5,74 +5,17 @@
 create extension if not exists "pgcrypto";
 
 -- ---------------------------------------------------------------
--- 1. profiles：与 auth.users 一一对应，存元气与稀有券
+-- 1. profiles：与 auth.users 一一对应，存元气与收藏、会员信息
 -- ---------------------------------------------------------------
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   nickname text not null default '元气同学',
   energy integer not null default 0 check (energy >= 0),
-  rare_tickets integer not null default 0 check (rare_tickets >= 0),
-  last_ticket_week text,
-  created_at timestamptz not null default now()
-);
-
--- 老库补列：里程碑领券的去重标记（周次，如 2026-W50）
-alter table public.profiles add column if not exists last_ticket_week text;
-
--- ---------------------------------------------------------------
--- 2. goals：目标
--- ---------------------------------------------------------------
-create table if not exists public.goals (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users (id) on delete cascade,
-  title text not null check (char_length(title) between 1 and 80),
-  type text not null default 'light' check (type in ('light', 'medium', 'heavy')),
-  status text not null default 'active' check (status in ('active', 'done', 'archived')),
   created_at timestamptz not null default now()
 );
 
 -- ---------------------------------------------------------------
--- 3. tasks：目标下拆解出的事件（轻 / 中 / 重）
--- ---------------------------------------------------------------
-create table if not exists public.tasks (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users (id) on delete cascade,
-  goal_id uuid not null references public.goals (id) on delete cascade,
-  name text not null check (char_length(name) between 1 and 80),
-  type text not null default 'light' check (type in ('light', 'medium', 'heavy')),
-  energy_value integer not null default 1 check (energy_value between 0 and 10),
-  is_done boolean not null default false,
-  done_at timestamptz,
-  created_at timestamptz not null default now()
-);
-
--- 待办看板需要的补充字段（老库用 add column 补，新库同样可重复执行）
-alter table public.tasks add column if not exists category text not null default 'other';
-alter table public.tasks add column if not exists urgency text not null default 'mid';
-alter table public.tasks add column if not exists note text;
-alter table public.tasks add column if not exists assignee text;
-alter table public.tasks add column if not exists deliverable text;
-alter table public.tasks add column if not exists due_date date;
-alter table public.tasks add column if not exists status text not null default 'todo';
-
--- 允许不挂在目标下的独立待办
-alter table public.tasks alter column goal_id drop not null;
-
--- 已经完成过的事件，状态对齐
-update public.tasks set status = 'done' where is_done = true;
-
--- ---------------------------------------------------------------
--- 4. checkins：打卡流水（连续天数统计用）
--- ---------------------------------------------------------------
-create table if not exists public.checkins (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users (id) on delete cascade,
-  task_id uuid not null references public.tasks (id) on delete cascade,
-  done_at timestamptz not null default now()
-);
-
--- ---------------------------------------------------------------
--- 5. energy_ledger：元气流水（获得 / 兑换消耗 / 奖励）
+-- 2. energy_ledger：元气流水（获得 / 兑换消耗 / 奖励）
 -- ---------------------------------------------------------------
 create table if not exists public.energy_ledger (
   id uuid primary key default gen_random_uuid(),
@@ -113,42 +56,19 @@ create table if not exists public.day_checkins (
 );
 
 -- ---------------------------------------------------------------
--- 8. task_steps：待办卡片里的子任务（WBS）
---    顺序用 sort_order，勾选状态用 done
--- ---------------------------------------------------------------
-create table if not exists public.task_steps (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users (id) on delete cascade,
-  task_id uuid not null references public.tasks (id) on delete cascade,
-  name text not null check (char_length(name) between 1 and 40),
-  done boolean not null default false,
-  sort_order integer not null default 0,
-  created_at timestamptz not null default now()
-);
-
--- ---------------------------------------------------------------
 -- 索引
 -- ---------------------------------------------------------------
-create index if not exists goals_user_idx on public.goals (user_id, created_at desc);
-create index if not exists tasks_user_done_idx on public.tasks (user_id, is_done);
-create index if not exists tasks_goal_idx on public.tasks (goal_id);
-create index if not exists checkins_user_time_idx on public.checkins (user_id, done_at desc);
 create index if not exists gacha_user_time_idx on public.gacha_records (user_id, created_at desc);
 create index if not exists ledger_user_time_idx on public.energy_ledger (user_id, created_at desc);
 create index if not exists day_checkins_user_day_idx on public.day_checkins (user_id, day desc);
-create index if not exists task_steps_task_idx on public.task_steps (task_id, sort_order);
 
 -- ---------------------------------------------------------------
 -- 行级安全：每个用户只能读写自己的行
 -- ---------------------------------------------------------------
 alter table public.profiles enable row level security;
-alter table public.goals enable row level security;
-alter table public.tasks enable row level security;
-alter table public.checkins enable row level security;
 alter table public.energy_ledger enable row level security;
 alter table public.gacha_records enable row level security;
 alter table public.day_checkins enable row level security;
-alter table public.task_steps enable row level security;
 
 -- profiles：用 id 对齐 auth.uid()
 drop policy if exists profiles_select_own on public.profiles;
@@ -172,7 +92,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['goals', 'tasks', 'checkins', 'energy_ledger', 'gacha_records', 'day_checkins', 'task_steps']
+  foreach t in array array['energy_ledger', 'gacha_records', 'day_checkins']
   loop
     execute format('drop policy if exists %I on public.%I', t || '_select_own', t);
     execute format(
@@ -246,13 +166,9 @@ alter default privileges in schema public
 -- 显式列出本次涉及的表，避免上面 all tables 在某些权限组合下不生效
 grant select, insert, update, delete on
   public.profiles,
-  public.goals,
-  public.tasks,
-  public.checkins,
   public.energy_ledger,
   public.gacha_records,
-  public.day_checkins,
-  public.task_steps
+  public.day_checkins
 to authenticated;
 
 -- ---------------------------------------------------------------
@@ -584,8 +500,27 @@ alter table public.profiles add column if not exists membership_type text not nu
   check (membership_type in ('none', 'lifetime'));
 alter table public.profiles add column if not exists membership_activated_at timestamptz;
 alter table public.profiles add column if not exists membership_source text
-  check (membership_source is null or membership_source in ('manual', 'redeem_code', 'demo'));
+  check (membership_source is null or membership_source = 'manual');
 alter table public.profiles add column if not exists membership_note text;
+
+-- 老库若曾留下兑换码 / 演示来源且确认没有这类记录，顺手把约束收紧到只允许手动开通
+do $
+begin
+  if not exists (
+    select 1 from public.profiles
+    where membership_source is not null and membership_source <> 'manual'
+  ) then
+    alter table public.profiles drop constraint if exists profiles_membership_source_check;
+    alter table public.profiles add constraint profiles_membership_source_check
+      check (membership_source is null or membership_source = 'manual');
+  end if;
+  if not exists (select 1 from public.membership_audit where source <> 'manual') then
+    alter table public.membership_audit drop constraint if exists membership_audit_source_check;
+    alter table public.membership_audit add constraint membership_audit_source_check
+      check (source = 'manual');
+  end if;
+end
+$;
 
 -- 会员操作审计：open / revoke / note
 create table if not exists public.membership_audit (
@@ -593,7 +528,7 @@ create table if not exists public.membership_audit (
   user_id uuid not null references auth.users (id) on delete cascade,
   action text not null check (action in ('open', 'revoke', 'note')),
   operator uuid references auth.users (id) on delete set null,
-  source text not null default 'manual' check (source in ('manual', 'redeem_code', 'demo')),
+  source text not null default 'manual' check (source = 'manual'),
   note text,
   created_at timestamptz not null default now()
 );
@@ -617,15 +552,6 @@ create table if not exists public.ai_usage (
   unique (user_id, date, feature)
 );
 
--- 守护者专属福利记录（不定期，具体内容以实际发放为准）
-create table if not exists public.member_benefits (
-  user_id uuid not null references auth.users (id) on delete cascade,
-  benefit_key text not null,
-  granted_at timestamptz not null default now(),
-  meta jsonb,
-  primary key (user_id, benefit_key)
-);
-
 create index if not exists membership_audit_time_idx
   on public.membership_audit (created_at desc);
 create index if not exists membership_audit_user_time_idx
@@ -634,8 +560,6 @@ create index if not exists daily_bonus_claims_date_idx
   on public.daily_bonus_claims (date, bonus_type);
 create index if not exists ai_usage_date_idx
   on public.ai_usage (date, feature);
-create index if not exists member_benefits_user_idx
-  on public.member_benefits (user_id, granted_at desc);
 create index if not exists profiles_role_idx on public.profiles (role);
 create index if not exists profiles_membership_idx on public.profiles (membership_tier);
 
@@ -643,7 +567,6 @@ create index if not exists profiles_membership_idx on public.profiles (membershi
 alter table public.membership_audit enable row level security;
 alter table public.daily_bonus_claims enable row level security;
 alter table public.ai_usage enable row level security;
-alter table public.member_benefits enable row level security;
 
 drop policy if exists membership_audit_select_own on public.membership_audit;
 create policy membership_audit_select_own on public.membership_audit
@@ -657,28 +580,21 @@ drop policy if exists ai_usage_select_own on public.ai_usage;
 create policy ai_usage_select_own on public.ai_usage
   for select using (auth.uid() = user_id);
 
-drop policy if exists member_benefits_select_own on public.member_benefits;
-create policy member_benefits_select_own on public.member_benefits
-  for select using (auth.uid() = user_id);
-
 -- 权限收紧：匿名/普通用户不能直接写这些记录，只能由后端校验后写入
 revoke all on public.membership_audit from anon, authenticated;
 revoke all on public.daily_bonus_claims from anon, authenticated;
 revoke all on public.ai_usage from anon, authenticated;
-revoke all on public.member_benefits from anon, authenticated;
 
 grant select on
   public.membership_audit,
   public.daily_bonus_claims,
-  public.ai_usage,
-  public.member_benefits
+  public.ai_usage
 to authenticated;
 
 grant select, insert, update, delete on
   public.membership_audit,
   public.daily_bonus_claims,
-  public.ai_usage,
-  public.member_benefits
+  public.ai_usage
 to service_role;
 grant select, insert, update, delete on public.profiles to service_role;
 grant usage on schema public to service_role;
@@ -707,6 +623,8 @@ grant execute on function public.is_member(uuid) to authenticated, service_role;
 
 -- 每日打卡（含会员 +5 加成）服务端原子发放：
 -- 基础 +1；会员当天首次额外 +5（写 daily_bonus_claims 唯一约束去重）；同日重改不加；失败整体回滚不计。
+-- 规则数值对照（修改需同步）：基础 +1、守护者加成 +5、加成类型 checkin；
+-- 对应位置：src/lib/membership.js、supabase/functions/wbs-suggest/index.ts、supabase/functions/admin-users/index.ts
 create or replace function public.save_day_checkin(
   p_day date,
   p_type text,
@@ -860,3 +778,15 @@ $$;
 revoke all on function public.consume_ai_usage(uuid, text, integer) from public;
 revoke all on function public.consume_ai_usage(uuid, text, integer) from anon, authenticated;
 grant execute on function public.consume_ai_usage(uuid, text, integer) to service_role;
+
+-- ---------------------------------------------------------------
+-- 旧库手动清理（可选，默认注释不执行；执行前请先备份数据）
+-- 新库不会再创建下列旧表/旧列；已有库如需彻底清理，可自行取消注释后执行：
+-- drop table if exists public.task_steps;
+-- drop table if exists public.checkins;
+-- drop table if exists public.tasks;
+-- drop table if exists public.goals;
+-- drop table if exists public.member_benefits;
+-- alter table public.profiles drop column if exists rare_tickets;
+-- alter table public.profiles drop column if exists last_ticket_week;
+-- ---------------------------------------------------------------

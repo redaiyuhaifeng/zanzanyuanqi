@@ -40,7 +40,7 @@ function greetingOf(hour) {
 }
 
 export default function Today() {
-  const { profile } = useAuth()
+  const { profile, profileLoading } = useAuth()
   const [now, setNow] = useState(() => new Date())
   const candidates = useMemo(() => backgroundCandidates('今日', ['jpg']), [])
   const [tryIndex, setTryIndex] = useState(0)
@@ -80,10 +80,15 @@ export default function Today() {
     hour12: false,
   })
 
-  // 招呼语打字机：匀速逐字出现，每次进入页面重播一次
+  // 招呼语打字机：匀速逐字出现，每次进入页面重播一次；
+  // 个人资料还没回来时先不启动，避免先打出“同学”再重播昵称
   const [typed, setTyped] = useState('')
 
   useEffect(() => {
+    if (profileLoading) {
+      setTyped('')
+      return undefined
+    }
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     if (reduceMotion) {
       setTyped(greetingText)
@@ -99,7 +104,7 @@ export default function Today() {
     }, 130)
 
     return () => clearInterval(timer)
-  }, [greetingText])
+  }, [greetingText, profileLoading])
 
   return (
     <section className="relative -mt-[3.75rem] flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-gradient-to-br from-sun-soft via-cream to-[#ffdfb8] px-6 pb-16 pt-24 text-center">

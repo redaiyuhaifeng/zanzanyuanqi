@@ -29,41 +29,9 @@ export function previewProfile() {
     id: PREVIEW_USER_ID,
     nickname: '预览访客',
     energy: 10,
-    rare_tickets: 1,
     collection_level: 5,
-    last_ticket_week: null,
     created_at: iso(-20),
   }
-}
-
-export function previewGoals() {
-  return []
-}
-
-export function previewTasks() {
-  return [
-    {
-      id: 'demo-task-1',
-      user_id: PREVIEW_USER_ID,
-      name: '提交英语作业',
-      type: 'light',
-      energy_value: 2,
-      category: 'study',
-      urgency: 'mid',
-      note: '',
-      assignee: '',
-      deliverable: '',
-      due_date: dateKey(0),
-      status: 'todo',
-      is_done: false,
-      done_at: null,
-      created_at: stamp(30),
-    },
-  ]
-}
-
-export function previewTaskSteps() {
-  return []
 }
 
 export function previewDayCheckins() {
@@ -77,10 +45,6 @@ export function previewDayCheckins() {
     { day: dateKey(-8), type: 'move', label: null, note: '操场慢跑 15 分钟' },
   ]
   return rows.sort((a, b) => (a.day < b.day ? -1 : 1))
-}
-
-export function previewGachaRecords() {
-  return []
 }
 
 export function previewCollectionRecords() {
@@ -147,10 +111,6 @@ export function previewShopItems() {
       created_at: iso(-2),
     },
   ]
-}
-
-export function previewCheckins() {
-  return []
 }
 
 export function previewEnergyLedger() {

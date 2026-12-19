@@ -36,10 +36,10 @@ import {
   ROUTINE_ENERGY_LIMIT,
   ROUTINE_LIMIT,
 } from '../lib/constants'
-import { backgroundUrl } from '../lib/assets'
+import { INNER_BACKGROUND_URL } from '../lib/assets'
 import { toKey } from '../lib/checkin'
 import { hasChildlessTask } from '../lib/wbs'
-import { CACHE_KEYS, hasCache, peekCache, refreshCache, setCache } from '../lib/cache'
+import { CACHE_FRESH_MS, CACHE_KEYS, hasCache, peekCache, refreshCache, setCache } from '../lib/cache'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
   month: 'long',
@@ -171,13 +171,14 @@ export default function Goals() {
   const [settle, setSettle] = useState({ open: false, project: null })
   const [confirm, setConfirm] = useState(null)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     const mutationToken = localMutationRef.current
+    const options = { maxAge: force ? 0 : CACHE_FRESH_MS }
     const [nextRoutines, nextLogs, nextProjects, nextSteps] = await Promise.all([
-      refreshCache(CACHE_KEYS.routines, listRoutines),
-      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
-      refreshCache(CACHE_KEYS.projects, listProjects),
-      refreshCache(CACHE_KEYS.projectSteps, listProjectSteps),
+      refreshCache(CACHE_KEYS.routines, listRoutines, options),
+      refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs, options),
+      refreshCache(CACHE_KEYS.projects, listProjects, options),
+      refreshCache(CACHE_KEYS.projectSteps, listProjectSteps, options),
     ])
 
     setRoutines(nextRoutines)
@@ -252,7 +253,7 @@ export default function Goals() {
     try {
       await createRoutine(user.id, payload)
       setRoutineEditor({ open: false, routine: null })
-      await refresh()
+      await refresh(true)
       setFlash(payload.isHabit ? '加好了，明天它还会在这儿等你' : '加好了')
     } catch (err) {
       setFlash(err.message)
@@ -266,7 +267,7 @@ export default function Goals() {
     try {
       await updateRoutine(routine.id, payload)
       setRoutineEditor({ open: false, routine: null })
-      await refresh()
+      await refresh(true)
       setFlash('改好了')
     } catch (err) {
       setFlash(err.message)
@@ -279,7 +280,7 @@ export default function Goals() {
     setConfirm(null)
     try {
       await deleteRoutine(routine.id)
-      await refresh()
+      await refresh(true)
       setFlash('删掉了')
     } catch (err) {
       setFlash(err.message)
@@ -328,7 +329,7 @@ export default function Goals() {
           applyLogs((prev) =>
             prev.filter((log) => !(log.routine_id === routine.id && log.day === todayKey)),
           )
-          refresh().catch(() => {})
+          refresh(true).catch(() => {})
           return
         }
         if (energyGained !== optimisticGained) {
@@ -378,7 +379,7 @@ export default function Goals() {
         await addProjectSteps(user.id, created.id, payload.steps)
       }
       setProjectEditor(false)
-      await refresh()
+      await refresh(true)
       setDetail(created)
       setFlash('契约立好了，从第一步开始吧')
     } catch (err) {
@@ -421,7 +422,7 @@ export default function Goals() {
 
       await updateProjectStepOrder(ids)
       await syncProjectParents(project.id)
-      await refresh()
+      await refresh(true)
     } catch (err) {
       setFlash(err.message)
     } finally {
@@ -449,7 +450,7 @@ export default function Goals() {
       }
 
       await syncProjectParents(step.project_id)
-      await refresh()
+      await refresh(true)
     } catch (err) {
       setFlash(err.message)
     } finally {
@@ -488,7 +489,7 @@ export default function Goals() {
           energy: Math.max(0, (prev?.energy ?? 0) - PROJECT_STEP_ENERGY),
         }))
         setFlash(err.message)
-        refresh().catch(() => {})
+        refresh(true).catch(() => {})
         refreshProfile().catch(() => {})
       }
     })
@@ -510,7 +511,7 @@ export default function Goals() {
       setSettle({ open: false, project: null })
       setDetail(null)
       setFlash(`结算完成！${result.label || '奖励'}已放入我的 · 待拆`)
-      await refresh()
+      await refresh(true)
       await refreshProfile()
     } catch (err) {
       setFlash(err.message)
@@ -524,7 +525,7 @@ export default function Goals() {
     try {
       await deleteProject(project.id)
       setDetail(null)
-      await refresh()
+      await refresh(true)
       setFlash('项目删掉了')
     } catch (err) {
       setFlash(err.message)
@@ -557,7 +558,7 @@ export default function Goals() {
         className="pointer-events-none fixed inset-y-0 left-0 -z-10 bg-cover bg-center"
         style={{
           right: 'var(--lock-gutter, 0px)',
-          backgroundImage: `url(${backgroundUrl('待办.jpg')})`,
+          backgroundImage: `url(${INNER_BACKGROUND_URL})`,
         }}
       />
       <div

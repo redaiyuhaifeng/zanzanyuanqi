@@ -13,12 +13,16 @@ import {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// 弹窗里可能出现的缩略图：提前在后台加载，打开时不用等图片慢慢刷出来
-const RESULT_ART_URLS = [
-  ...CARDS.map((card) => cardArtCandidates(getSeries(card.series).folder, card.name)[0]),
-  ...BADGES.map((badge) => badgeArtCandidates(BADGE_SERIES.folder, badge.name)[0]),
-  ...FIGURE_SERIES.items.map((figure) => figureFrameUrl(FIGURE_SERIES.folder, figure.name, 0)),
-]
+// 弹窗里可能出现的缩略图：按「待拆里实际有的种类」按需提前加载，打开时不用等图片慢慢刷出来
+const CARD_RESULT_URLS = CARDS.map(
+  (card) => cardArtCandidates(getSeries(card.series).folder, card.name)[0],
+)
+const BADGE_RESULT_URLS = BADGES.map(
+  (badge) => badgeArtCandidates(BADGE_SERIES.folder, badge.name)[0],
+)
+const FIGURE_RESULT_URLS = FIGURE_SERIES.items.map((figure) =>
+  figureFrameUrl(FIGURE_SERIES.folder, figure.name, 0),
+)
 
 function preloadResultArt(items = []) {
   items.forEach((item) => {
@@ -164,14 +168,33 @@ export default function UnopenedPanel({ items = [], loading = false, userId, onO
   const [opening, setOpening] = useState(null)
   const [unboxLeaving, setUnboxLeaving] = useState(false)
 
-  // 后台预加载可能开出的藏品缩略图，打开结果弹窗时直接命中缓存
+  const stock = useMemo(() => {
+    const next = { card: 0, bag: 0, box: 0 }
+    items.forEach((item) => {
+      if (next[item.kind] !== undefined) next[item.kind] += 1
+    })
+    return next
+  }, [items])
+
+  const hasCardStock = stock.card > 0
+  const hasBagStock = stock.bag > 0
+  const hasBoxStock = stock.box > 0
+
+  // 后台只预加载「待拆里确实有」的种类缩略图；没有库存就不占带宽
   useEffect(() => {
+    const urls = [
+      ...(hasCardStock ? CARD_RESULT_URLS : []),
+      ...(hasBagStock ? BADGE_RESULT_URLS : []),
+      ...(hasBoxStock ? FIGURE_RESULT_URLS : []),
+    ]
+    if (urls.length === 0) return undefined
+
     let cancelled = false
     let idleId = null
     let timerId = null
     const run = () => {
       if (cancelled) return
-      RESULT_ART_URLS.forEach((url) => preloadImage(url))
+      urls.forEach((url) => preloadImage(url))
     }
     if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
       idleId = window.requestIdleCallback(run, { timeout: 1500 })
@@ -185,15 +208,7 @@ export default function UnopenedPanel({ items = [], loading = false, userId, onO
       }
       if (timerId !== null) clearTimeout(timerId)
     }
-  }, [])
-
-  const stock = useMemo(() => {
-    const next = { card: 0, bag: 0, box: 0 }
-    items.forEach((item) => {
-      if (next[item.kind] !== undefined) next[item.kind] += 1
-    })
-    return next
-  }, [items])
+  }, [hasCardStock, hasBagStock, hasBoxStock])
 
   const total = stock.card + stock.bag + stock.box
   const activeStock = stock[kind] || 0

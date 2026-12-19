@@ -47,6 +47,8 @@ export function figureFrames(series, name, count = FIGURE_FRAME_COUNT) {
 }
 
 export const backgroundUrl = (name) => artUrl('背景', name)
+// 除封面外，其它页面共用这一张内页背景（避免同一张图重复存放、重复下载）
+export const INNER_BACKGROUND_URL = backgroundUrl('内页.jpg')
 // exts 可选：已知只用某种格式时传进来，免得先白请求一个不存在的别的后缀
 export const backgroundCandidates = (name, exts = IMAGE_EXTS) =>
   exts.map((ext) => artUrl('背景', `${name}.${ext}`))
