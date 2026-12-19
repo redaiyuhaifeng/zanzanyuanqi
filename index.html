@@ -10,10 +10,6 @@
       body {
         margin: 0;
       }
-      /* 只给 html 铺底色，body 保持透明，避免盖住页面里 -z-10 的背景图层 */
-      html {
-        background: #fff8f0;
-      }
       #root {
         min-height: 100vh;
       }
@@ -21,6 +17,7 @@
         min-height: 100vh;
         display: grid;
         place-items: center;
+        background: #fff8f0;
         color: #7a6a60;
         font-family: "PingFang SC", "Microsoft YaHei", "HarmonyOS Sans SC", system-ui,
           -apple-system, "Segoe UI", sans-serif;
