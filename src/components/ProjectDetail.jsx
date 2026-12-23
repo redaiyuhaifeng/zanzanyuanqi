@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { BOX_TYPES, durationOf } from '../lib/constants'
+import { durationOf, projectRewardOf } from '../lib/constants'
 import { dueLabel } from '../lib/board'
-import BoxIcon from './BoxIcon'
+import { phaseGroupsOf, projectProgressOf } from '../lib/wbs'
+
+const ONE_HOUR_MS = 60 * 60 * 1000
 
 function Toggle({ open }) {
   return (
@@ -21,59 +23,71 @@ export default function ProjectDetail({
   project,
   steps,
   busy,
+  deliverables = [],
+  rewardAmount = 0,
   onClose,
   onAddTask,
   onAddSubtask,
+  onAddPhase,
+  onAddPhaseTask,
   onToggleStep,
   onDeleteStep,
   onSettle,
   onDelete,
+  onOpenFile,
 }) {
   const [adding, setAdding] = useState(null)
   const [addValue, setAddValue] = useState('')
   const [closed, setClosed] = useState({})
+  const [openingPath, setOpeningPath] = useState('')
+  const [fileError, setFileError] = useState('')
 
   useEffect(() => {
     if (open) {
       setAdding(null)
       setAddValue('')
       setClosed({})
+      setOpeningPath('')
+      setFileError('')
     }
   }, [open, project?.id])
 
   if (!open || !project) return null
 
   const finished = project.status === 'done'
-  const box = BOX_TYPES[project.box_type] || BOX_TYPES.card
   const duration = durationOf(project.duration)
+  const reward = projectRewardOf(project.duration)
+  const progress = projectProgressOf(project, steps)
+  const { total, doneCount: doneLeaves, percent, allDone, phaseMode } = progress
+  const groups = phaseMode ? phaseGroupsOf(steps) : []
+  const ageMs = project.created_at ? Date.now() - new Date(project.created_at).getTime() : ONE_HOUR_MS
+  const ageOk = ageMs >= ONE_HOUR_MS
+  const minutesLeft = Math.max(1, Math.ceil((ONE_HOUR_MS - ageMs) / 60000))
 
-  // 把扁平的步骤还原成 阶段 → 任务 → 子任务
+  // 老三层项目：把扁平的步骤还原成 阶段 → 任务 → 子任务
   const tree = []
-  steps.forEach((step) => {
-    const depth = step.depth || 0
-    if (depth === 0) {
-      tree.push({ phase: step, tasks: [] })
-      return
-    }
-    if (depth === 1) {
+  if (!phaseMode) {
+    steps.forEach((step) => {
+      const depth = step.depth || 0
+      if (depth === 0) {
+        tree.push({ phase: step, tasks: [] })
+        return
+      }
+      if (depth === 1) {
+        const group = tree[tree.length - 1]
+        if (group) group.tasks.push({ task: step, leaves: [] })
+        return
+      }
       const group = tree[tree.length - 1]
-      if (group) group.tasks.push({ task: step, leaves: [] })
-      return
-    }
-    const group = tree[tree.length - 1]
-    const last = group?.tasks[group.tasks.length - 1]
-    if (last) last.leaves.push(step)
-  })
+      const last = group?.tasks[group.tasks.length - 1]
+      if (last) last.leaves.push(step)
+    })
+  }
+  const childless = !phaseMode && tree.some((group) => group.tasks.some((item) => item.leaves.length === 0))
+  const legacyAllDone = total > 0 && doneLeaves === total && !childless
 
-  const leaves = steps.filter((step) => (step.depth || 0) === 2)
-  const doneLeaves = leaves.filter((step) => step.done).length
-  const total = leaves.length
-  const percent = total ? Math.round((doneLeaves / total) * 100) : 0
-  const childless = tree.some((group) => group.tasks.some((item) => item.leaves.length === 0))
-  const allDone = total > 0 && doneLeaves === total && !childless
-
-  function openAdder(type, id) {
-    setAdding({ type, id })
+  function openAdder(type, id, extra = {}) {
+    setAdding({ type, id, ...extra })
     setAddValue('')
   }
 
@@ -86,9 +100,64 @@ export default function ProjectDetail({
     if (!text || busy || !adding) return
     setAddValue('')
     if (adding.type === 'task') await onAddTask?.(adding.id, text)
-    else await onAddSubtask?.(adding.id, text)
+    else if (adding.type === 'subtask') await onAddSubtask?.(adding.id, text)
+    else if (adding.type === 'phase') await onAddPhase?.(text)
+    else if (adding.type === 'phaseTask') await onAddPhaseTask?.(adding.group, text)
     setAdding(null)
   }
+
+  async function handleOpenFile(filePath) {
+    if (!filePath || openingPath) return
+    setOpeningPath(filePath)
+    setFileError('')
+    try {
+      await onOpenFile?.(filePath)
+    } catch (err) {
+      setFileError(err?.message || '文件暂时打不开，稍后再试一次')
+    } finally {
+      setOpeningPath('')
+    }
+  }
+
+  const renderLeafRow = (leaf) => (
+    <div key={leaf.id} className="flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => {
+          if (!leaf.done && !busy) onToggleStep?.(leaf)
+        }}
+        disabled={leaf.done || busy}
+        className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
+          leaf.done ? 'cursor-default' : 'hover:bg-cream'
+        }`}
+      >
+        <span
+          className={`grid h-5 w-5 shrink-0 place-items-center rounded-[5px] border-2 text-[10px] ${
+            leaf.done ? 'border-mint bg-mint text-white' : 'border-line text-transparent'
+          }`}
+        >
+          ✓
+        </span>
+        <span
+          className={`min-w-0 flex-1 text-sm leading-snug ${
+            leaf.done ? 'text-ink-soft line-through' : 'text-ink'
+          }`}
+        >
+          {leaf.name}
+        </span>
+      </button>
+      {!leaf.done && (
+        <button
+          type="button"
+          onClick={() => onDeleteStep?.(leaf)}
+          aria-label="删掉这条任务"
+          className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
+        >
+          ✕
+        </button>
+      )}
+    </div>
+  )
 
   const adderRow = (placeholder) => (
     <div className="mt-1.5 flex items-end gap-2">
@@ -144,12 +213,14 @@ export default function ProjectDetail({
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
               <span>{duration.label}</span>
               <span>📅 {dueLabel(project.due_date)}</span>
-              <span className="inline-flex items-center gap-1">
-                <BoxIcon type={project.box_type} size={16} />
-                {box.label}
+              <span className="rounded-full bg-sun-soft px-2.5 py-0.5 text-xs font-medium text-[#a3611c]">
+                {finished ? '结算奖励' : '结算可领'} +{rewardAmount > 0 && finished ? rewardAmount : reward} 元气
               </span>
-              {finished && <span className="text-mint">已结算</span>}
+              {finished && <span className="font-medium text-[#3f7d63]">已结算</span>}
             </div>
+            {!finished && progress.currentPhase && (
+              <p className="mt-1.5 text-sm text-ink-soft">当前阶段：{progress.currentPhase}</p>
+            )}
           </div>
           <button
             type="button"
@@ -164,7 +235,7 @@ export default function ProjectDetail({
 
         <div className="mt-5 flex items-center gap-3">
           <span className="shrink-0 text-sm text-ink-soft">
-            {total ? `子任务 ${doneLeaves}/${total}` : '还没拆子任务'}
+            {total ? `任务 ${doneLeaves}/${total}` : '还没添加任务'}
           </span>
           <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[#efe1cf]">
             <span
@@ -179,10 +250,39 @@ export default function ProjectDetail({
         {finished ? (
           <div className="mt-5 space-y-4">
             <div className="rounded-[18px] bg-[#f7efe2] px-4 py-3.5">
-              <p className="text-sm text-ink-soft">我的成果说明</p>
-              <p className="mt-1 text-base leading-relaxed">{project.proof_note || '—'}</p>
+              <p className="text-sm font-medium text-ink-soft">交付物</p>
+              {deliverables.length > 0 ? (
+                <div className="mt-2 space-y-2.5">
+                  {deliverables.map((item) =>
+                    item.type === 'file' ? (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleOpenFile(item.file_path)}
+                        disabled={Boolean(openingPath)}
+                        className="flex w-full items-center gap-2.5 rounded-xl bg-white/80 px-3.5 py-2.5 text-left transition hover:bg-white disabled:opacity-60"
+                      >
+                        <span aria-hidden>📎</span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                          {item.content || '交付文件'}
+                        </span>
+                        <span className="shrink-0 text-xs text-[#a3611c]">
+                          {openingPath === item.file_path ? '打开中…' : '打开查看 →'}
+                        </span>
+                      </button>
+                    ) : (
+                      <p key={item.id} className="text-base leading-relaxed text-ink">
+                        {item.content}
+                      </p>
+                    ),
+                  )}
+                </div>
+              ) : (
+                <p className="mt-1 text-base leading-relaxed">{project.proof_note || '—'}</p>
+              )}
+              {fileError && <p className="mt-2 text-xs text-berry">{fileError}</p>}
             </div>
-            {project.proof_image && (
+            {deliverables.length === 0 && project.proof_image && (
               <div>
                 <p className="text-sm text-ink-soft">成果截图</p>
                 <img
@@ -196,7 +296,7 @@ export default function ProjectDetail({
               {steps.map((step) => (
                 <li
                   key={step.id}
-                  style={{ marginLeft: (step.depth || 0) * 16 }}
+                  style={{ marginLeft: phaseMode ? (step.depth === 0 ? 0 : 20) : (step.depth || 0) * 16 }}
                   className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-ink-soft ${
                     (step.depth || 0) === 0 ? 'mt-1 text-base font-medium' : 'text-sm'
                   }`}
@@ -212,7 +312,98 @@ export default function ProjectDetail({
         ) : (
           <>
             <div className="mt-5">
-              {tree.length > 0 ? (
+              {phaseMode ? (
+                <div className="space-y-4">
+                  {groups.length > 0 ? (
+                    groups.map((group) => {
+                      const phaseTotal = group.tasks.length
+                      const phaseDoneCount = group.tasks.filter((task) => task.done).length
+                      const phaseDone = phaseTotal > 0 && phaseDoneCount === phaseTotal
+                      const phaseOpen = !closed[group.id]
+
+                      return (
+                        <div key={group.id} className="rounded-2xl bg-[#fbf5eb]/70 px-3 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggle(group.id)}
+                              aria-expanded={phaseOpen}
+                              className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-1.5 py-1.5 text-left transition hover:bg-cream"
+                            >
+                              <Toggle open={phaseOpen} />
+                              <div className="min-w-0 flex-1">
+                                <p
+                                  className={`text-base font-semibold leading-snug ${
+                                    phaseDone ? 'text-ink-soft' : 'text-ink'
+                                  }`}
+                                >
+                                  {group.name}
+                                </p>
+                                {group.milestone && (
+                                  <p className="mt-0.5 text-xs text-ink-soft">
+                                    里程碑：{group.milestone}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="shrink-0 text-xs tabular-nums text-ink-soft">
+                                {phaseDoneCount}/{phaseTotal}
+                              </span>
+                            </button>
+                            {group.phaseRow && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteStep?.(group.phaseRow)}
+                                aria-label="删掉这个阶段"
+                                className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+
+                          {phaseOpen && (
+                            <div className="mt-1 space-y-0.5 pl-5">
+                              {group.tasks.map((task) => renderLeafRow(task))}
+                              {phaseTotal === 0 && (
+                                <p className="px-2 py-1 text-xs text-ink-soft">这个阶段还没加任务</p>
+                              )}
+                              {adding?.type === 'phaseTask' && adding.id === group.id ? (
+                                <div className="pt-1">{adderRow('加一条这个阶段要做的事')}</div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => openAdder('phaseTask', group.id, { group })}
+                                  className="mt-0.5 rounded-lg px-2 py-1 text-xs text-ink-soft transition hover:bg-cream hover:text-ink"
+                                >
+                                  ＋ 任务
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })
+                  ) : (
+                    <p className="rounded-xl bg-[#fbf3e6] px-4 py-3 text-sm leading-relaxed text-[#7a6450]">
+                      还没有阶段。先在下面加一个阶段，再往阶段里加任务吧。
+                    </p>
+                  )}
+
+                  <div className="pt-1">
+                    {adding?.type === 'phase' ? (
+                      adderRow('新阶段名称，如：基础夯实')
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openAdder('phase', 'new')}
+                        className="rounded-xl border border-dashed border-line px-3.5 py-2 text-sm text-ink-soft transition hover:border-sun hover:text-ink"
+                      >
+                        ＋ 添加阶段
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : tree.length > 0 ? (
                 <div className="space-y-3">
                   {tree.map((group) => {
                     const phaseLeaves = group.tasks.reduce((sum, item) => sum + item.leaves.length, 0)
@@ -288,53 +479,9 @@ export default function ProjectDetail({
 
                                   {taskOpen && (
                                     <>
-                                      {item.leaves.map((leaf) => (
-                                        <div
-                                          key={leaf.id}
-                                          style={{ marginLeft: 20 }}
-                                          className="flex items-center gap-1"
-                                        >
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              if (!leaf.done && !busy) onToggleStep?.(leaf)
-                                            }}
-                                            disabled={leaf.done || busy}
-                                            className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
-                                              leaf.done ? 'cursor-default' : 'hover:bg-cream'
-                                            }`}
-                                          >
-                                            <span
-                                              className={`grid h-5 w-5 shrink-0 place-items-center rounded-[5px] border-2 text-[10px] ${
-                                                leaf.done
-                                                  ? 'border-mint bg-mint text-white'
-                                                  : 'border-line text-transparent'
-                                              }`}
-                                            >
-                                              ✓
-                                            </span>
-                                            <span
-                                              className={`min-w-0 flex-1 text-sm leading-snug ${
-                                                leaf.done
-                                                  ? 'text-ink-soft line-through'
-                                                  : 'text-ink'
-                                              }`}
-                                            >
-                                              {leaf.name}
-                                            </span>
-                                          </button>
-                                          {!leaf.done && (
-                                            <button
-                                              type="button"
-                                              onClick={() => onDeleteStep?.(leaf)}
-                                              aria-label="删掉这个子任务"
-                                              className="shrink-0 rounded px-1.5 text-sm text-ink-soft transition hover:text-berry"
-                                            >
-                                              ✕
-                                            </button>
-                                          )}
-                                        </div>
-                                      ))}
+                                      <div className="space-y-0.5" style={{ marginLeft: 20 }}>
+                                        {item.leaves.map((leaf) => renderLeafRow(leaf))}
+                                      </div>
 
                                       {adding?.type === 'subtask' && adding.id === item.task.id ? (
                                         <div style={{ marginLeft: 20 }}>
@@ -381,14 +528,21 @@ export default function ProjectDetail({
               )}
             </div>
 
-            {allDone && (
-              <button
-                type="button"
-                onClick={() => onSettle?.(project)}
-                className="mt-6 w-full rounded-[16px] bg-berry py-3.5 text-base font-medium text-white transition hover:brightness-[1.03]"
-              >
-                子任务都做完了，提交成果
-              </button>
+            {(phaseMode ? allDone : legacyAllDone) && (
+              <div className="mt-6">
+                <button
+                  type="button"
+                  onClick={() => onSettle?.(project)}
+                  className="w-full rounded-[16px] bg-berry py-3.5 text-base font-medium text-white transition hover:brightness-[1.03]"
+                >
+                  提交交付物，结算领 +{reward} 元气
+                </button>
+                {!ageOk && (
+                  <p className="mt-2 text-center text-xs text-ink-soft">
+                    项目创建满 1 小时后才能结算（还需约 {minutesLeft} 分钟），可以先写总结或传文件
+                  </p>
+                )}
+              </div>
             )}
           </>
         )}

@@ -15,12 +15,12 @@ import {
 } from './previewData'
 import { drawShopItem } from './gacha'
 import {
-  BOX_TYPES,
   MONTH_CARD_MILESTONES,
-  PROJECT_STEP_ENERGY,
+  PROJECT_MAX_FILE_SIZE,
   ROUTINE_ENERGY,
   ROUTINE_ENERGY_LIMIT,
 } from './constants'
+import { currentPhaseNameOf } from './wbs'
 import { AI_FEATURE, CHECKIN_BONUS_TYPE, todayShanghaiKey } from './membership'
 import { collectionLevel, collectionPoints, LEVEL_REWARD_ENERGY, SHOP_GOODS } from '../data/collection'
 
@@ -598,7 +598,7 @@ export async function listProjects() {
   if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return previewProjects()
   const { data, error } = await supabase
     .from('projects')
-    .select('id, user_id, name, duration, due_date, box_type, status, proof_note, completed_at, created_at')
+    .select('*')
     .order('created_at', { ascending: true })
 
   if (error) throw error
@@ -617,19 +617,33 @@ export async function getProject(projectId) {
   return data
 }
 
-export async function createProject(userId, { name, duration, dueDate, boxType }) {
+export async function createProject(
+  userId,
+  {
+    name,
+    duration,
+    dueDate,
+    boxType = 'card',
+    templateKey,
+    currentPhase,
+    deliverableRequired,
+    deliverableHint,
+  },
+) {
   if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
-  const { data, error } = await supabase
-    .from('projects')
-    .insert({
-      user_id: userId,
-      name,
-      duration,
-      due_date: dueDate,
-      box_type: boxType,
-    })
-    .select()
-    .single()
+  const row = {
+    user_id: userId,
+    name,
+    duration,
+    due_date: dueDate,
+    box_type: boxType || 'card',
+  }
+  if (templateKey !== undefined) row.template_key = templateKey
+  if (currentPhase !== undefined) row.current_phase = currentPhase
+  if (deliverableRequired !== undefined) row.deliverable_required = deliverableRequired
+  if (deliverableHint !== undefined) row.deliverable_hint = deliverableHint
+
+  const { data, error } = await supabase.from('projects').insert(row).select().single()
 
   if (error) throw error
   return data
@@ -678,7 +692,7 @@ export async function updateProjectStepOrder(orderedIds) {
 }
 
 // 父级联动：第三层全勾 → 第二层自动打勾；第二层全勾 → 第一层自动打勾。
-// 父级打勾不给元气，元气只在第三层勾选时发。
+// 勾选子任务本身不再发元气，元气只在最终结算时按体量发放。
 export async function syncProjectParents(projectId) {
   if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const steps = await listProjectStepsOf(projectId)
@@ -736,25 +750,32 @@ export async function syncProjectParents(projectId) {
   return updates.length
 }
 
-export async function addProjectStep(userId, projectId, name, sortOrder = 0, depth = 0) {
+export async function addProjectStep(
+  userId,
+  projectId,
+  name,
+  sortOrder = 0,
+  depth = 0,
+  extra = {},
+) {
   if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
-  const { data, error } = await supabase
-    .from('project_steps')
-    .insert({
-      user_id: userId,
-      project_id: projectId,
-      name,
-      sort_order: sortOrder,
-      depth,
-    })
-    .select()
-    .single()
+  const row = {
+    user_id: userId,
+    project_id: projectId,
+    name,
+    sort_order: sortOrder,
+    depth,
+  }
+  if (extra.phase !== undefined) row.phase = extra.phase
+  if (extra.milestone !== undefined) row.milestone = extra.milestone
+
+  const { data, error } = await supabase.from('project_steps').insert(row).select().single()
 
   if (error) throw error
   return data
 }
 
-// 新建项目时一次性写入前置拆解的三层 WBS
+// 新建项目时一次性写入拆解好的步骤（支持 phase / milestone 字段）
 export async function addProjectSteps(userId, projectId, steps) {
   if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   if (!steps || steps.length === 0) return []
@@ -762,13 +783,18 @@ export async function addProjectSteps(userId, projectId, steps) {
   const { data, error } = await supabase
     .from('project_steps')
     .insert(
-      steps.map((step, index) => ({
-        user_id: userId,
-        project_id: projectId,
-        name: step.name,
-        depth: step.depth || 0,
-        sort_order: index,
-      })),
+      steps.map((step, index) => {
+        const row = {
+          user_id: userId,
+          project_id: projectId,
+          name: step.name,
+          depth: step.depth || 0,
+          sort_order: index,
+        }
+        if (step.phase !== undefined) row.phase = step.phase
+        if (step.milestone !== undefined) row.milestone = step.milestone
+        return row
+      }),
     )
     .select()
 
@@ -782,7 +808,19 @@ export async function deleteProjectStep(stepId) {
   if (error) throw error
 }
 
-// 勾子任务：只有从「未完成」改成完成才给元气，重复点不加
+// 同步项目当前阶段（普通用户只有 current_phase 这一列的更新权限）
+export async function syncProjectCurrentPhase(projectId) {
+  const steps = await listProjectStepsOf(projectId)
+  const currentPhase = currentPhaseNameOf(steps, '')
+  const { error } = await supabase
+    .from('projects')
+    .update({ current_phase: currentPhase || null })
+    .eq('id', projectId)
+  if (error) throw error
+  return currentPhase
+}
+
+// 勾子任务：只标记完成并联动父级，不再发 +1 元气（奖励统一走最终结算）
 export async function completeProjectStep(userId, step) {
   if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const { data: updated, error } = await supabase
@@ -795,40 +833,101 @@ export async function completeProjectStep(userId, step) {
   if (error) throw error
   if (!updated || updated.length === 0) return { energyGained: 0 }
 
-  const [energy] = await Promise.all([
-    awardEnergy(userId, PROJECT_STEP_ENERGY, 'reward', step.name),
-    syncProjectParents(step.project_id),
-  ])
-  return { energyGained: PROJECT_STEP_ENERGY, energy }
+  await syncProjectParents(step.project_id)
+  await syncProjectCurrentPhase(step.project_id).catch(() => {})
+  return { energyGained: 0 }
 }
 
-// 结算手账：写成果说明（可选成果图），项目才真正完成，对应盲卡/盲袋/盲盒放进「我的 · 待拆」
-export async function settleProject(userId, project, { note, image }) {
+// ---------------- 项目交付物与结算（全部走服务端 RPC 校验） ----------------
+
+function friendlyProjectDbError(error, fallback = '操作暂时没成功，稍后再试一下吧') {
+  const msg = error?.message || ''
+  if (
+    error?.code === 'PGRST202' ||
+    error?.code === '42703' ||
+    error?.code === '42P01' ||
+    /could not find the function|does not exist/i.test(msg)
+  ) {
+    return new Error('项目结算的数据库脚本还没运行：请先在 Supabase 执行 project-reward.sql')
+  }
+  return new Error(msg || fallback)
+}
+
+// 上传交付文件到私有存储桶（≤5MB），路径按本人用户 ID 开头隔离
+export async function uploadProjectDeliverableFile(userId, projectId, file) {
   if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
-  const { data: updated, error } = await supabase
-    .from('projects')
-    .update({
-      status: 'done',
-      proof_note: note,
-      proof_image: image || null,
-      completed_at: new Date().toISOString(),
-    })
-    .eq('id', project.id)
-    .eq('status', 'active')
-    .select('id')
+  if (!file) throw new Error('请先选择一个文件')
+  if (file.size > PROJECT_MAX_FILE_SIZE) {
+    throw new Error('文件有点大，单个文件请控制在 5MB 以内哦')
+  }
+  const rawExt = (file.name || '').split('.').pop() || 'bin'
+  const ext = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'bin'
+  const path = `${userId}/${projectId}/${crypto.randomUUID()}.${ext}`
 
+  const { error } = await supabase.storage.from('project-deliverables').upload(path, file, {
+    upsert: false,
+    contentType: file.type || undefined,
+  })
+  if (error) {
+    throw friendlyProjectDbError(error, '文件上传没成功，请换个网络再试一次')
+  }
+  return { filePath: path, fileName: file.name || '交付文件', size: file.size, type: file.type }
+}
+
+export async function removeUploadedDeliverable(filePath) {
+  if (!filePath) return
+  await supabase.storage.from('project-deliverables').remove([filePath])
+}
+
+// 提交交付物并结算：成功后服务端一次性写入交付物、流水、已完成状态与元气
+export async function settleProject(userId, project, { note, file, uploadedFile } = {}) {
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
+
+  let fileInfo = uploadedFile || null
+  if (!fileInfo && file) {
+    fileInfo = await uploadProjectDeliverableFile(userId, project.id, file)
+  }
+
+  const { data, error } = await supabase.rpc('settle_project_complete', {
+    p_project_id: project.id,
+    p_text: note ? note.trim() : null,
+    p_file_path: fileInfo?.filePath || null,
+    p_file_name: fileInfo?.fileName || null,
+  })
+  if (error) throw friendlyProjectDbError(error, '结算暂时没成功，请稍后再试')
+  return data
+}
+
+export async function listProjectDeliverables(projectId) {
+  const { data, error } = await supabase
+    .from('project_deliverables')
+    .select('id, project_id, type, content, file_path, created_at')
+    .eq('project_id', projectId)
+    .order('created_at', { ascending: true })
   if (error) throw error
-  if (!updated || updated.length === 0) throw new Error('这个项目已经完成过了')
+  return data ?? []
+}
 
-  const kind = BOX_TYPES[project.box_type] ? project.box_type : 'card'
-  const { data: item, error: itemError } = await supabase
-    .from('shop_items')
-    .insert({ user_id: userId, kind })
-    .select('*')
-    .single()
-  if (itemError) throw itemError
+// 私有桶文件生成 1 小时有效的签名查看链接
+export async function getDeliverableSignedUrl(filePath) {
+  const { data, error } = await supabase.storage
+    .from('project-deliverables')
+    .createSignedUrl(filePath, 3600)
+  if (error) throw error
+  return data?.signedUrl || ''
+}
 
-  return { item, kind, label: BOX_TYPES[kind].label }
+// 已发放过的项目结算元气流水（用于卡片展示真实到账奖励）
+export async function listProjectRewardRecords() {
+  const { data, error } = await supabase
+    .from('energy_ledger')
+    .select('ref_id, delta, created_at')
+    .eq('source', 'project_complete')
+  if (error) {
+    if (error.code === '42703' || /does not exist/i.test(error.message || '')) return []
+    throw error
+  }
+  return data ?? []
 }
 
 // AI 拆解：只把用户写的 prompt 发上去；返回 { ok: true, steps, quota } 或 { ok: false, reason }

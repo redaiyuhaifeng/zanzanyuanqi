@@ -1,18 +1,22 @@
-import { BOX_TYPES, durationOf } from '../lib/constants'
+import { durationOf, projectRewardOf } from '../lib/constants'
 import { dueLabel } from '../lib/board'
 import { daysUntil } from '../lib/dates'
-import BoxIcon from './BoxIcon'
+import { projectProgressOf } from '../lib/wbs'
 
-export default function ProjectCard({ project, steps, onOpen }) {
-  const leaves = steps.filter((step) => (step.depth || 0) === 2)
-  const total = leaves.length
-  const doneCount = leaves.filter((step) => step.done).length
-  const percent = total ? Math.round((doneCount / total) * 100) : 0
-  const box = BOX_TYPES[project.box_type] || BOX_TYPES.card
+const ONE_HOUR_MS = 60 * 60 * 1000
+
+export default function ProjectCard({ project, steps, rewardAmount = 0, onOpen }) {
+  const progress = projectProgressOf(project, steps)
+  const { total, doneCount, percent, allDone } = progress
   const duration = durationOf(project.duration)
+  const reward = projectRewardOf(project.duration)
   const left = daysUntil(project.due_date)
   const finished = project.status === 'done'
   const overdue = left !== null && left < 0 && !finished
+  const ageOk =
+    !project.created_at ||
+    Date.now() - new Date(project.created_at).getTime() >= ONE_HOUR_MS
+  const phaseLabel = progress.currentPhase || project.current_phase || ''
 
   return (
     <button
@@ -40,18 +44,22 @@ export default function ProjectCard({ project, steps, onOpen }) {
             >
               {project.name}
             </h3>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-berry/8 px-2 py-0.5 text-sm text-berry">
-              <BoxIcon type={project.box_type} size={16} />
-              {box.label}
-            </span>
+            {finished ? (
+              <span className="inline-flex shrink-0 items-center rounded-full bg-mint/15 px-2.5 py-0.5 text-xs font-medium text-[#3f7d63]">
+                已结算{rewardAmount > 0 ? ` · +${rewardAmount} 元气` : ''}
+              </span>
+            ) : (
+              <span className="inline-flex shrink-0 items-center rounded-full bg-berry/8 px-2 py-0.5 text-xs text-berry">
+                结算奖 +{reward} 元气
+              </span>
+            )}
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
             <span>{duration.label}</span>
+            {phaseLabel && !finished && <span>当前阶段：{phaseLabel}</span>}
             <span>📅 {dueLabel(project.due_date)}</span>
-            {finished ? (
-              <span>已结算</span>
-            ) : (
+            {!finished && (
               <span className={overdue ? 'text-berry' : ''}>
                 {overdue ? `超期 ${Math.abs(left)} 天` : left === 0 ? '今天截止' : `还剩 ${left} 天`}
               </span>
@@ -66,7 +74,7 @@ export default function ProjectCard({ project, steps, onOpen }) {
 
       <div className="mt-3 flex items-center gap-3 pl-2">
         <span className="shrink-0 text-sm text-ink-soft">
-          {total ? `${doneCount}/${total} 个子任务` : '还没拆子任务'}
+          {total ? `${doneCount}/${total} 项任务` : '还没拆任务'}
         </span>
         <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[#efe1cf]">
           <span
@@ -76,6 +84,31 @@ export default function ProjectCard({ project, steps, onOpen }) {
             style={{ width: `${percent}%` }}
           />
         </span>
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-2 text-xs">
+        {finished ? (
+          <span className="text-ink-soft">交付物已归档，点进查看</span>
+        ) : (
+          <>
+            <span className="rounded-full bg-cream px-2.5 py-1 text-ink-soft">
+              交付物：待提交（20字总结或文件）
+            </span>
+            {allDone ? (
+              <span
+                className={`rounded-full px-2.5 py-1 font-medium ${
+                  ageOk
+                    ? 'bg-sun-soft text-[#a3611c]'
+                    : 'bg-[#efe1cf]/70 text-ink-soft'
+                }`}
+              >
+                {ageOk ? `任务已 100% · 可结算领 +${reward}` : '任务已 100% · 创建满 1 小时可结算'}
+              </span>
+            ) : (
+              <span className="text-ink-soft">全部勾完后可提交交付物结算</span>
+            )}
+          </>
+        )}
       </div>
 
       {finished && project.proof_note && (

@@ -224,3 +224,96 @@ export function hasChildlessTask(list) {
 
   return check()
 }
+
+// ---------------- 阶段 → 可勾任务 分组与进度（模板/空白项目用，老三层项目也可复用分组计算当前阶段） ----------------
+
+// 模板项目或空项目使用 phase 两层模式；存量无 phase 的三层项目维持原展示
+export function isPhaseModeProject(project, steps = []) {
+  if (project?.template_key) return true
+  if (steps.length === 0) return true
+  return steps.some((step) => Boolean(step.phase || step.milestone))
+}
+
+// 按顺序把扁平 project_steps 整理为 [{ id, key, name, milestone, phaseRow, tasks:[depth=2 任务行] }]
+export function phaseGroupsOf(steps = []) {
+  const groups = []
+  let currentGroup = null
+
+  steps.forEach((step) => {
+    const depth = step.depth || 0
+    if (depth === 0) {
+      const group = {
+        id: step.id,
+        key: step.phase || step.name,
+        name: step.name,
+        milestone: step.milestone || '',
+        phaseRow: step,
+        tasks: [],
+      }
+      groups.push(group)
+      currentGroup = group
+      return
+    }
+    if (depth !== 2) return
+
+    let group = currentGroup
+    if (step.phase) {
+      group = groups.find((item) => item.key === step.phase) || null
+      if (!group) {
+        group = {
+          id: `phase-${step.phase}`,
+          key: step.phase,
+          name: step.phase,
+          milestone: '',
+          phaseRow: null,
+          tasks: [],
+        }
+        groups.push(group)
+      }
+    } else if (!group) {
+      group = {
+        id: 'phase-ungrouped',
+        key: '未分阶段',
+        name: '未分阶段',
+        milestone: '',
+        phaseRow: null,
+        tasks: [],
+      }
+      groups.push(group)
+      currentGroup = group
+    }
+    group.tasks.push(step)
+  })
+
+  return groups
+}
+
+export function currentPhaseNameOf(steps = [], fallback = '') {
+  const groups = phaseGroupsOf(steps)
+  const active = groups.find(
+    (group) => group.tasks.length > 0 && group.tasks.some((task) => !task.done),
+  )
+  if (active) return active.name
+  const nonEmpty = groups.filter((group) => group.tasks.length > 0)
+  if (nonEmpty.length > 0) return nonEmpty[nonEmpty.length - 1].name
+  if (groups.length > 0) return groups[0].name
+  return fallback || ''
+}
+
+export function projectProgressOf(project, steps = []) {
+  const phaseMode = isPhaseModeProject(project, steps)
+  const leaves = steps.filter((step) => (step.depth || 0) === 2)
+  const total = leaves.length
+  const doneCount = leaves.filter((step) => step.done).length
+  const percent = total ? Math.round((doneCount / total) * 100) : 0
+  const allDone =
+    total > 0 && doneCount === total && (phaseMode || !hasChildlessTask(steps))
+  return {
+    phaseMode,
+    total,
+    doneCount,
+    percent,
+    allDone,
+    currentPhase: currentPhaseNameOf(steps, project?.current_phase || ''),
+  }
+}

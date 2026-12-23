@@ -8,14 +8,20 @@ export const ROUTINE_LIMIT = 10 // 最多同时养 10 个日常
 export const ROUTINE_ENERGY_LIMIT = 5 // 每天前 5 个完成的日常各 +1 元气
 export const ROUTINE_ENERGY = 1 // 单个日常的元气
 export const PROJECT_LIMIT = 5 // 最多同时进行 5 个项目
-export const PROJECT_STEP_ENERGY = 1 // 项目里每勾一个子任务 +1 元气
+export const PROJECT_STEP_ENERGY = 0 // 子任务勾选不再单独发元气，统一在项目结算发放
+export const PROJECT_COMPLETE_DAILY_LIMIT = 50 // 每日项目结算奖励上限（服务端校验）
+export const PROJECT_MAX_FILE_SIZE = 5 * 1024 * 1024 // 交付文件单个 ≤ 5MB
 
-// 时长分类只做展示与默认截止日期；掉落看实际天数
+// 时长分类同时决定结算元气奖励（week 15 / month 25 / long 50）
 export const PROJECT_DURATIONS = [
-  { key: 'week', label: '周项目', days: 7, hint: '7 天内收尾' },
-  { key: 'month', label: '月项目', days: 30, hint: '一个月内收尾' },
-  { key: 'long', label: '长期项目', days: 90, hint: '长线慢慢磨' },
+  { key: 'week', label: '周项目', days: 7, hint: '7 天内收尾', reward: 15 },
+  { key: 'month', label: '月项目', days: 30, hint: '一个月内收尾', reward: 25 },
+  { key: 'long', label: '长期项目', days: 90, hint: '长线慢慢磨', reward: 50 },
 ]
+
+export function projectRewardOf(durationKey) {
+  return durationOf(durationKey).reward ?? 15
+}
 
 export const BOX_TYPES = {
   card: { label: '盲卡' },

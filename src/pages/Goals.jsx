@@ -19,26 +19,30 @@ import {
   deleteProject,
   deleteProjectStep,
   deleteRoutine,
+  getDeliverableSignedUrl,
   getProject,
+  listProjectDeliverables,
+  listProjectRewardRecords,
   listProjectSteps,
   listProjects,
   listRoutineLogs,
   listRoutines,
   settleProject,
+  syncProjectCurrentPhase,
   syncProjectParents,
   updateProjectStepOrder,
   updateRoutine,
 } from '../lib/api'
 import {
   PROJECT_LIMIT,
-  PROJECT_STEP_ENERGY,
+  projectRewardOf,
   ROUTINE_ENERGY,
   ROUTINE_ENERGY_LIMIT,
   ROUTINE_LIMIT,
 } from '../lib/constants'
 import { INNER_BACKGROUND_URL } from '../lib/assets'
 import { toKey } from '../lib/checkin'
-import { hasChildlessTask } from '../lib/wbs'
+import { isPhaseModeProject, phaseGroupsOf, projectProgressOf } from '../lib/wbs'
 import { CACHE_KEYS, hasCache, peekCache, refreshCache, setCache } from '../lib/cache'
 
 const todayLabel = new Date().toLocaleDateString('zh-CN', {
@@ -57,6 +61,11 @@ function startOfToday() {
   const date = new Date()
   date.setHours(0, 0, 0, 0)
   return date
+}
+
+function ageReached(project) {
+  if (!project?.created_at) return true
+  return Date.now() - new Date(project.created_at).getTime() >= 60 * 60 * 1000
 }
 
 export default function Goals() {
@@ -170,18 +179,26 @@ export default function Goals() {
   const [detail, setDetail] = useState(null)
   const [settle, setSettle] = useState({ open: false, project: null })
   const [confirm, setConfirm] = useState(null)
+  const [deliverables, setDeliverables] = useState([])
+  const [rewardMap, setRewardMap] = useState({})
 
   const refresh = useCallback(async () => {
     const mutationToken = localMutationRef.current
-    const [nextRoutines, nextLogs, nextProjects, nextSteps] = await Promise.all([
+    const [nextRoutines, nextLogs, nextProjects, nextSteps, rewardRecords] = await Promise.all([
       refreshCache(CACHE_KEYS.routines, listRoutines),
       refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
       refreshCache(CACHE_KEYS.projects, listProjects),
       refreshCache(CACHE_KEYS.projectSteps, listProjectSteps),
+      listProjectRewardRecords().catch(() => []),
     ])
 
     setRoutines(nextRoutines)
     setProjects(nextProjects)
+    const nextRewards = {}
+    rewardRecords.forEach((row) => {
+      if (row.ref_id) nextRewards[row.ref_id] = row.delta
+    })
+    setRewardMap(nextRewards)
     // 刷新期间本地刚勾过日常 / 子任务，忽略旧结果，避免盖回乐观状态
     if (localMutationRef.current === mutationToken) {
       logsRef.current = nextLogs
@@ -204,6 +221,17 @@ export default function Goals() {
     const timer = setTimeout(() => setFlash(''), 2800)
     return () => clearTimeout(timer)
   }, [flash])
+
+  // 后台刷新带回 current_phase 等最新字段时，同步到正打开的项目详情
+  const detailId = detail?.id || ''
+  useEffect(() => {
+    if (!detailId) return
+    setDetail((prev) => {
+      if (!prev || prev.id !== detailId) return prev
+      const fresh = projects.find((item) => item.id === detailId)
+      return fresh ? { ...prev, ...fresh } : prev
+    })
+  }, [projects, detailId])
 
   const todayKey = toKey(new Date())
 
@@ -377,10 +405,42 @@ export default function Goals() {
       if (payload.steps?.length) {
         await addProjectSteps(user.id, created.id, payload.steps)
       }
+      if (created.current_phase === undefined || created.current_phase === null) {
+        await syncProjectCurrentPhase(created.id).catch(() => {})
+      }
+
+      // 模板勾选的配套日常：按剩余名额建习惯日常，超额或失败跳过不影响已建好的项目
+      const wantedRoutines = Array.isArray(payload.routines) ? payload.routines : []
+      let addedRoutines = 0
+      if (wantedRoutines.length > 0) {
+        const slotsLeft = Math.max(0, ROUTINE_LIMIT - routinesActive.length)
+        const toCreate = wantedRoutines.slice(0, slotsLeft)
+        for (const routineName of toCreate) {
+          try {
+            await createRoutine(user.id, { name: routineName, isHabit: true })
+            addedRoutines += 1
+          } catch {
+            // 单条失败跳过，继续建后面的
+          }
+        }
+      }
+
       setProjectEditor(false)
       await refresh()
-      setDetail(created)
-      setFlash('契约立好了，从第一步开始吧')
+      const freshDetail = await getProject(created.id).catch(() => created)
+      setDetail(freshDetail || created)
+      setDeliverables([])
+
+      const skippedRoutines = wantedRoutines.length - addedRoutines
+      if (wantedRoutines.length === 0) {
+        setFlash('契约立好了，从第一步开始吧')
+      } else if (skippedRoutines > 0) {
+        setFlash(
+          `项目建好了！配套日常已加 ${addedRoutines} 个，${skippedRoutines} 个因名额已满（最多 ${ROUTINE_LIMIT} 个）未加，可在日常里手动补`,
+        )
+      } else {
+        setFlash(`契约立好了，${addedRoutines} 个配套习惯日常也加好了`)
+      }
     } catch (err) {
       setFlash(err.message)
     } finally {
@@ -390,9 +450,14 @@ export default function Goals() {
 
   async function openProject(project) {
     setDetail(project)
+    setDeliverables([])
     try {
-      const full = await getProject(project.id)
+      const [full, items] = await Promise.all([
+        getProject(project.id),
+        listProjectDeliverables(project.id).catch(() => []),
+      ])
       if (full) setDetail((prev) => (prev && prev.id === full.id ? { ...prev, ...full } : prev))
+      setDeliverables(items)
     } catch (err) {
       setFlash(err.message)
     }
@@ -429,14 +494,65 @@ export default function Goals() {
     }
   }
 
+  // 阶段两层模式：在末尾新增一个阶段（depth=0，phase 存阶段标识）
+  async function handleAddPhase(name) {
+    if (!user || !detail) return
+    setBusyId(detail.id)
+    try {
+      await addProjectStep(user.id, detail.id, name, 9999, 0, { phase: name })
+      await syncProjectCurrentPhase(detail.id).catch(() => {})
+      await refresh()
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  // 阶段两层模式：往指定阶段末尾插入一条可勾任务（depth=2）
+  async function handleAddPhaseTask(group, name) {
+    if (!user || !detail || !group) return
+    setBusyId(detail.id)
+    try {
+      const ordered = stepsOf(detail.id)
+      let insertAt = ordered.length
+      if (group.tasks?.length) {
+        const lastId = group.tasks[group.tasks.length - 1].id
+        const lastIndex = ordered.findIndex((item) => item.id === lastId)
+        if (lastIndex >= 0) insertAt = lastIndex + 1
+      } else if (group.phaseRow) {
+        const phaseIndex = ordered.findIndex((item) => item.id === group.phaseRow.id)
+        if (phaseIndex >= 0) insertAt = phaseIndex + 1
+      }
+
+      const created = await addProjectStep(user.id, detail.id, name, 9999, 2, { phase: group.key })
+      const ids = ordered.map((item) => item.id)
+      ids.splice(insertAt, 0, created.id)
+      await updateProjectStepOrder(ids)
+      await syncProjectCurrentPhase(detail.id).catch(() => {})
+      await refresh()
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function handleDeleteStep(step) {
     setBusyId(step.id)
     try {
       const ordered = stepsOf(step.project_id)
       const index = ordered.findIndex((item) => item.id === step.id)
 
-      if (index >= 0) {
-        // 删任务时把它的子任务一起删，删阶段时删整组
+      if ((step.depth || 0) === 0 && isPhaseModeProject(detail || {}, ordered)) {
+        // 阶段两层模式：删掉阶段行以及挂在该阶段下的任务
+        const group = phaseGroupsOf(ordered).find((item) => item.id === step.id)
+        const idsToRemove = new Set([step.id, ...(group?.tasks || []).map((task) => task.id)])
+        for (const item of ordered) {
+          if (idsToRemove.has(item.id)) await deleteProjectStep(item.id)
+        }
+      } else if (index >= 0) {
+        // 老三层：删任务时把它的子任务一起删，删阶段时删整组
         const depth = step.depth || 0
         let end = index + 1
         while (end < ordered.length && (ordered[end].depth || 0) > depth) end += 1
@@ -449,6 +565,7 @@ export default function Goals() {
       }
 
       await syncProjectParents(step.project_id)
+      await syncProjectCurrentPhase(step.project_id).catch(() => {})
       await refresh()
     } catch (err) {
       setFlash(err.message)
@@ -464,58 +581,70 @@ export default function Goals() {
 
     const afterAll = markStepDoneLocally(stepsRef.current, project.id, step.id)
     applySteps(afterAll)
-    patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + PROJECT_STEP_ENERGY }))
-    setFlash('元气 +1')
 
     const afterProject = afterAll.filter((item) => item.project_id === project.id)
-    const remainingLeaves = afterProject.filter(
-      (item) => (item.depth || 0) === 2 && !item.done,
-    ).length
-    if (remainingLeaves === 0 && !hasChildlessTask(afterProject)) {
-      setSettle({ open: true, project })
+    if (projectProgressOf(project, afterProject).allDone) {
+      setFlash(
+        `任务都勾完啦！${ageReached(project) ? '去详情提交交付物结算吧' : '满 1 小时后就能提交交付物结算'}`,
+      )
     }
 
     enqueue(async () => {
       try {
-        const { energyGained } = await completeProjectStep(user.id, step)
-        if (energyGained === 0) {
-          patchProfile((prev) => ({
-            energy: Math.max(0, (prev?.energy ?? 0) - PROJECT_STEP_ENERGY),
-          }))
-        }
+        await completeProjectStep(user.id, step)
+        refresh().catch(() => {})
       } catch (err) {
-        patchProfile((prev) => ({
-          energy: Math.max(0, (prev?.energy ?? 0) - PROJECT_STEP_ENERGY),
-        }))
         setFlash(err.message)
         refresh().catch(() => {})
-        refreshProfile().catch(() => {})
       }
     })
   }
 
-  async function handleSettle(payload) {
+  async function handleSettle({ note, file, uploadedFile }) {
     const project = settle.project
-    if (!user || !project) return
+    if (!user || !project) return { ok: false, message: '登录状态失效了，刷新一下再试' }
 
     setBusyId(project.id)
     try {
-      const result = await settleProject(user.id, project, payload)
-      if (result?.item) {
-        const cachedItems = peekCache(CACHE_KEYS.shopItems)
-        if (Array.isArray(cachedItems)) {
-          setCache(CACHE_KEYS.shopItems, [...cachedItems, result.item])
-        }
-      }
+      const result = await settleProject(user.id, project, { note, file, uploadedFile })
+      const [freshDeliverables] = await Promise.all([
+        listProjectDeliverables(project.id).catch(() => []),
+        refresh(),
+        refreshProfile(),
+      ])
+      setDeliverables(freshDeliverables)
+      setRewardMap((prev) => ({ ...prev, [project.id]: result?.reward ?? projectRewardOf(project.duration) }))
       setSettle({ open: false, project: null })
-      setDetail(null)
-      setFlash(`结算完成！${result.label || '奖励'}已放入我的 · 待拆`)
-      await refresh()
-      await refreshProfile()
+      setFlash(`结算完成！+${result?.reward ?? projectRewardOf(project.duration)} 元气已到账`)
+      const full = await getProject(project.id).catch(() => null)
+      setDetail(
+        full || {
+          ...project,
+          status: 'done',
+          reward_claimed: true,
+          completed_at: result?.completed_at || new Date().toISOString(),
+        },
+      )
+      return { ok: true, result }
     } catch (err) {
-      setFlash(err.message)
+      return { ok: false, message: err?.message || '结算暂时没成功，稍后再试一下吧' }
     } finally {
       setBusyId(null)
+    }
+  }
+
+  async function handleOpenDeliverableFile(filePath) {
+    const url = await getDeliverableSignedUrl(filePath)
+    if (!url) throw new Error('文件链接获取失败，稍后再试')
+    const win = window.open(url, '_blank', 'noopener,noreferrer')
+    if (!win) {
+      const link = document.createElement('a')
+      link.href = url
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
     }
   }
 
@@ -662,6 +791,7 @@ export default function Goals() {
                         key={project.id}
                         project={project}
                         steps={stepsOf(project.id)}
+                          rewardAmount={rewardMap[project.id] || 0}
                         onOpen={openProject}
                       />
                     ))}
@@ -751,7 +881,7 @@ export default function Goals() {
                 <div>
                   <h2 className="text-2xl font-semibold tracking-tight">我的项目</h2>
                   <p className="mt-1 text-sm text-ink-soft">
-                    子任务全部勾完后，要交一份结算手账才能结算，奖励会放进「我的 · 待拆」。
+                    任务 100% 完成、创建满 1 小时后提交交付物结算，按体量得 15 / 25 / 50 元气（每日上限 50）。
                   </p>
                 </div>
                 <button
@@ -775,6 +905,7 @@ export default function Goals() {
                       key={project.id}
                       project={project}
                       steps={stepsOf(project.id)}
+                          rewardAmount={rewardMap[project.id] || 0}
                       onOpen={openProject}
                     />
                   ))}
@@ -817,6 +948,7 @@ export default function Goals() {
                           key={project.id}
                           project={project}
                           steps={stepsOf(project.id)}
+                          rewardAmount={rewardMap[project.id] || 0}
                           onOpen={openProject}
                         />
                       ))}
@@ -847,6 +979,7 @@ export default function Goals() {
         busy={busyId === 'project-new'}
         activeCount={activeProjects.length}
         limit={PROJECT_LIMIT}
+        routineRemaining={Math.max(0, ROUTINE_LIMIT - routinesActive.length)}
         onClose={() => setProjectEditor(false)}
         onSubmit={handleCreateProject}
       />
@@ -856,19 +989,23 @@ export default function Goals() {
         project={detail}
         steps={detail ? stepsOf(detail.id) : []}
         busy={Boolean(busyId)}
+        deliverables={deliverables}
+        rewardAmount={detail ? rewardMap[detail.id] || 0 : 0}
         onClose={() => setDetail(null)}
         onAddTask={(phaseId, name) => insertStep(detail, phaseId, name, 1)}
         onAddSubtask={(taskId, name) => insertStep(detail, taskId, name, 2)}
+        onAddPhase={handleAddPhase}
+        onAddPhaseTask={handleAddPhaseTask}
         onToggleStep={(step) => handleToggleStep(detail, step)}
         onDeleteStep={handleDeleteStep}
         onSettle={() => setSettle({ open: true, project: detail })}
         onDelete={() => setConfirm({ kind: 'project', project: detail })}
+        onOpenFile={handleOpenDeliverableFile}
       />
 
       <SettlementModal
         open={settle.open}
         project={settle.project}
-        busy={busyId === settle.project?.id}
         onClose={() => setSettle({ open: false, project: null })}
         onSubmit={handleSettle}
       />
