@@ -27,9 +27,77 @@ function EmptyRoom() {
   )
 }
 
+const SERIES_PER_PAGE = 4
+const CARD_SERIES_BY_ID = new Map(CARDS.map((card) => [card.id, card.series]))
+const BADGE_SERIES_BY_ID = new Map(BADGES.map((badge) => [badge.id, badge.series]))
+
+// 系列分页：每页最多 4 个系列；所有页叠在同一个网格单元里，
+// 隐藏页仍占布局，内容区高度固定为最高的一页，翻页时外框和翻页按钮不跳动
+function SeriesPager({ groups, page, onPageChange, renderGroup }) {
+  if (groups.length === 0) return <EmptyRoom />
+
+  const pageCount = Math.ceil(groups.length / SERIES_PER_PAGE)
+  const current = Math.min(Math.max(page, 0), pageCount - 1)
+
+  return (
+    <>
+      <div className="mt-4 grid grid-cols-1">
+        {Array.from({ length: pageCount }, (_, pageIndex) => {
+          const slice = groups.slice(
+            pageIndex * SERIES_PER_PAGE,
+            pageIndex * SERIES_PER_PAGE + SERIES_PER_PAGE,
+          )
+          const active = pageIndex === current
+          return (
+            <div
+              key={pageIndex}
+              aria-hidden={!active}
+              style={{ gridColumn: 1, gridRow: 1 }}
+              className={[
+                'space-y-5',
+                active ? '' : 'invisible pointer-events-none select-none',
+              ].join(' ')}
+            >
+              {slice.map(renderGroup)}
+            </div>
+          )
+        })}
+      </div>
+
+      {pageCount > 1 && (
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-[13px] text-ink">
+          <button
+            type="button"
+            data-preview-allow
+            disabled={current === 0}
+            onClick={() => onPageChange(current - 1)}
+            className="rounded-full border border-white/70 bg-white/55 px-4 py-1.5 text-[13px] text-ink shadow-[0_10px_20px_-18px_rgba(90,66,45,0.8)] transition-colors hover:bg-white/80 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            上一页
+          </button>
+          <span className="min-w-[52px] text-center tabular-nums text-ink-soft">
+            {current + 1} / {pageCount}
+          </span>
+          <button
+            type="button"
+            data-preview-allow
+            disabled={current === pageCount - 1}
+            onClick={() => onPageChange(current + 1)}
+            className="rounded-full border border-white/70 bg-white/55 px-4 py-1.5 text-[13px] text-ink shadow-[0_10px_20px_-18px_rgba(90,66,45,0.8)] transition-colors hover:bg-white/80 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            下一页
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function Showroom() {
   const [records, setRecords] = useState(() => peekCache(CACHE_KEYS.collectionRecords) ?? [])
   const [tab, setTab] = useState('card')
+  const [cardPage, setCardPage] = useState(0)
+  const [badgePage, setBadgePage] = useState(0)
   const [view, setView] = useState(null)
   const [shopOpen, setShopOpen] = useState(false)
   const [loading, setLoading] = useState(() => !hasCache(CACHE_KEYS.collectionRecords))
@@ -93,14 +161,100 @@ export default function Showroom() {
     )
   }, [records])
 
-  const badgeList = useMemo(
-    () => BADGES.filter((badge) => ownedBadges.has(badge.id)),
-    [ownedBadges],
-  )
+  const badgeGroups = useMemo(() => {
+    const latest = new Map()
+    records.forEach((record) => {
+      if (record.item_type !== 'badge') return
+      const seriesKey = BADGE_SERIES_BY_ID.get(record.item_id)
+      if (!seriesKey) return
+      const time = Date.parse(record.created_at) || 0
+      latest.set(seriesKey, Math.max(latest.get(seriesKey) || 0, time))
+    })
+    return BADGE_SERIES.map((series, order) => {
+      const allBadges = BADGES.filter((badge) => badge.series === series.key)
+      const badges = allBadges.filter((badge) => ownedBadges.has(badge.id))
+      return {
+        series,
+        badges,
+        total: allBadges.length,
+        order,
+        latest: latest.get(series.key) || 0,
+      }
+    })
+      .filter((group) => group.badges.length > 0)
+      .sort((a, b) => b.latest - a.latest || a.order - b.order)
+  }, [records, ownedBadges])
+
+  const cardGroups = useMemo(() => {
+    const latest = new Map()
+    records.forEach((record) => {
+      if (record.item_type !== 'card') return
+      const seriesKey = CARD_SERIES_BY_ID.get(record.item_id)
+      if (!seriesKey) return
+      const time = Date.parse(record.created_at) || 0
+      latest.set(seriesKey, Math.max(latest.get(seriesKey) || 0, time))
+    })
+    return SERIES.map((series, order) => {
+      const allCards = cardsOfSeries(series.key)
+      const cards = allCards.filter((card) => ownedCards.has(card.id))
+      return {
+        series,
+        cards,
+        total: allCards.length,
+        order,
+        latest: latest.get(series.key) || 0,
+      }
+    })
+      .filter((group) => group.cards.length > 0)
+      .sort((a, b) => b.latest - a.latest || a.order - b.order)
+  }, [records, ownedCards])
+
   const figureList = useMemo(
     () => FIGURE_SERIES.items.filter((figure) => ownedFigures.has(figure.id)),
     [ownedFigures],
   )
+
+  function renderCardGroup(group) {
+    return (
+      <div key={group.series.key}>
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-[13px] text-ink-soft">{group.series.name}</p>
+          <p className="text-[13px] tabular-nums text-ink-soft">
+            {group.cards.length} / {group.total}
+          </p>
+        </div>
+        <div className="mt-2 grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5">
+          {group.cards.map((card) => (
+            <ShowroomCard key={card.id} card={card} owned onOpen={setView} />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  function renderBadgeGroup(group) {
+    return (
+      <div key={group.series.key}>
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-[13px] text-ink-soft">{group.series.name}</p>
+          <p className="text-[13px] tabular-nums text-ink-soft">
+            {group.badges.length} / {group.total}
+          </p>
+        </div>
+        <div className="mt-2 grid grid-cols-4 gap-3 sm:gap-6">
+          {group.badges.map((badge) => (
+            <BadgeSlot
+              key={badge.id}
+              badge={badge}
+              folder={group.series.folder}
+              owned
+              onOpen={setView}
+            />
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   // 内容出来后立即按“列表图 → 放大资源 → 手办其余帧”的顺序在后台准备，
   // 点开放大 / 转台时资源已在缓存里，不用干等
@@ -249,55 +403,33 @@ export default function Showroom() {
                   </p>
                 </div>
 
-                <div className="mt-4 space-y-5">
-                  {SERIES.map((series) => {
-                    const cards = cardsOfSeries(series.key)
-                    const ownedInSeries = cards.filter((card) => ownedCards.has(card.id))
-                    if (ownedInSeries.length === 0) return null
-
-                    return (
-                      <div key={series.key}>
-                        <div className="flex items-baseline justify-between gap-2">
-                          <p className="text-[13px] text-ink-soft">{series.name}</p>
-                          <p className="text-[13px] tabular-nums text-ink-soft">
-                            {ownedInSeries.length} / {cards.length}
-                          </p>
-                        </div>
-                        <div className="mt-2 grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5">
-                          {ownedInSeries.map((card) => (
-                            <ShowroomCard key={card.id} card={card} owned onOpen={setView} />
-                          ))}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
+                <SeriesPager
+                  groups={cardGroups}
+                  page={cardPage}
+                  onPageChange={setCardPage}
+                  renderGroup={renderCardGroup}
+                />
               </>
             ))}
 
           {tab === 'badge' &&
-            (badgeList.length === 0 ? (
+            (badgeGroups.length === 0 ? (
               <EmptyRoom />
             ) : (
               <>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-[17px] font-medium">徽章展室</h2>
                   <p className="text-sm tabular-nums text-ink-soft">
-                    {BADGE_SERIES.name} {badgeList.length} / {BADGES.length}
+                    已点亮 {ownedBadges.size} / {BADGES.length}
                   </p>
                 </div>
 
-                <div className="mt-5 grid grid-cols-4 gap-3 sm:gap-6">
-                  {badgeList.map((badge) => (
-                    <BadgeSlot
-                      key={badge.id}
-                      badge={badge}
-                      folder={BADGE_SERIES.folder}
-                      owned
-                      onOpen={setView}
-                    />
-                  ))}
-                </div>
+                <SeriesPager
+                  groups={badgeGroups}
+                  page={badgePage}
+                  onPageChange={setBadgePage}
+                  renderGroup={renderBadgeGroup}
+                />
               </>
             ))}
 

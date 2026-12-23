@@ -1,7 +1,7 @@
 // 美术资源统一入口：所有图片放在 public/美术/ 下，文件名用中文
 // 目录约定：
 //   美术/卡面/<系列>/<卡名>.webp      盲盒卡面，系列名见 data/cards.js 的 SERIES.folder
-//   美术/徽章/<系列>/<徽章名>.webp    收藏徽章，系列名见 data/collection.js 的 BADGE_SERIES.folder
+//   美术/徽章/<系列>/<徽章名>.webp    收藏徽章，系列名见 data/collection.js 的 BADGE_SERIES[].folder
 //   美术/背景/<名字>.jpg              页面背景
 //   美术/图标/<名字>.png              界面图标
 // 支持 webp / png / jpg / jpeg，按顺序尝试，命中即用（扩展名请用小写）。

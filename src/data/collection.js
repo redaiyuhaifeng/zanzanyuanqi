@@ -7,24 +7,40 @@ export const SHOWROOMS = [
   { key: 'figure', label: '手办展室' },
 ]
 
-export const BADGE_SERIES = {
-  key: 'study',
-  name: '学习进行中',
-  folder: '学习进行中',
-}
-
-const BADGE_DEFS = [
-  { name: '刷题达人', quality: 'normal' },
-  { name: '早八挣扎', quality: 'normal' },
-  { name: '期末必胜', quality: 'normal' },
-  { name: '考神附体', quality: 'energy' },
-  { name: '阅读时光', quality: 'normal' },
+export const BADGE_SERIES = [
+  {
+    key: 'study',
+    name: '学习进行中',
+    folder: '学习进行中',
+    items: [
+      { name: '刷题达人', quality: 'normal' },
+      { name: '早八挣扎', quality: 'normal' },
+      { name: '期末必胜', quality: 'normal' },
+      { name: '考神附体', quality: 'energy' },
+      { name: '阅读时光', quality: 'normal' },
+    ],
+  },
+  {
+    key: 'seasons',
+    name: '四季年暖',
+    folder: '四季年暖',
+    items: [
+      { name: '春 · 樱', quality: 'energy' },
+      { name: '夏 · 萤', quality: 'normal' },
+      { name: '秋 · 枫', quality: 'energy' },
+      { name: '冬 · 雪', quality: 'energy' },
+    ],
+  },
 ]
 
-export const BADGES = BADGE_DEFS.map((badge, index) => ({
-  id: `study-${String(index + 1).padStart(2, '0')}`,
-  ...badge,
-}))
+export const BADGES = BADGE_SERIES.flatMap((series) =>
+  series.items.map((badge, index) => ({
+    id: `${series.key}-${String(index + 1).padStart(2, '0')}`,
+    series: series.key,
+    folder: series.folder,
+    ...badge,
+  })),
+)
 
 export const FIGURE_SERIES = {
   key: 'holiday',

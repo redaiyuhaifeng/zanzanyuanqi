@@ -28,7 +28,7 @@ import {
   preloadImage,
 } from './assets'
 import { CARDS, getSeries } from '../data/cards'
-import { BADGES, BADGE_SERIES, FIGURE_SERIES } from '../data/collection'
+import { BADGES, FIGURE_SERIES } from '../data/collection'
 
 // 背景图已去重：今日.jpg 用于封面，内页.jpg 用于其它模块
 export const BACKGROUND_URLS = ['今日.jpg', '内页.jpg'].map((file) => backgroundUrl(file))
@@ -114,7 +114,7 @@ export function collectionDisplayUrls(records = []) {
     urls.push(card.imageUrl || cardThumbUrl(getSeries(card.series).folder, card.name))
   })
   badges.forEach((badge) => {
-    urls.push(badgeThumbUrl(BADGE_SERIES.folder, badge.name))
+    urls.push(badgeThumbUrl(badge.folder, badge.name))
   })
   figures.forEach((figure) => {
     urls.push(figureThumbUrl(FIGURE_SERIES.folder, figure.name))
@@ -130,7 +130,7 @@ export function collectionZoomUrls(records = []) {
     urls.push(card.imageUrl || cardZoomUrl(getSeries(card.series).folder, card.name))
   })
   badges.forEach((badge) => {
-    urls.push(badgeZoomUrl(BADGE_SERIES.folder, badge.name))
+    urls.push(badgeZoomUrl(badge.folder, badge.name))
   })
   figures.forEach((figure) => {
     urls.push(...figureKeyframeUrls(FIGURE_SERIES.folder, figure.name))

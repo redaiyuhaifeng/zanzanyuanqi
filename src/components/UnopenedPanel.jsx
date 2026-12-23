@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import BoxIcon from './BoxIcon'
 import UnboxAnimation, { UNBOX_LEAVE_MS, UNBOX_MIN_MS } from './UnboxAnimation'
 import { CARDS, getSeries } from '../data/cards'
-import { BADGE_SERIES, BADGES, FIGURE_SERIES, SHOP_GOODS } from '../data/collection'
+import { BADGES, FIGURE_SERIES, SHOP_GOODS } from '../data/collection'
 import { openShopItems } from '../lib/api'
 import {
   badgeArtCandidates,
@@ -18,7 +18,7 @@ const CARD_RESULT_URLS = CARDS.map(
   (card) => cardArtCandidates(getSeries(card.series).folder, card.name)[0],
 )
 const BADGE_RESULT_URLS = BADGES.map(
-  (badge) => badgeArtCandidates(BADGE_SERIES.folder, badge.name)[0],
+  (badge) => badgeArtCandidates(badge.folder, badge.name)[0],
 )
 const FIGURE_RESULT_URLS = FIGURE_SERIES.items.map((figure) =>
   figureFrameUrl(FIGURE_SERIES.folder, figure.name, 0),
@@ -41,7 +41,7 @@ function artOf(item) {
     return cardArtCandidates(getSeries(item.card.series).folder, item.card.name)[0]
   }
   if (item.itemType === 'badge') {
-    return badgeArtCandidates(BADGE_SERIES.folder, item.badge.name)[0]
+    return badgeArtCandidates(item.badge.folder, item.badge.name)[0]
   }
   return figureFrameUrl(FIGURE_SERIES.folder, item.figure.name, 0)
 }
