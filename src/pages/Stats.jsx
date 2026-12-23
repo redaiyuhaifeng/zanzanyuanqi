@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import GuideModal from '../components/GuideModal'
+import EnergyPurchaseModal from '../components/EnergyPurchaseModal'
 import MembershipCenter from '../components/MembershipCenter'
 import UnopenedPanel from '../components/UnopenedPanel'
 import {
@@ -289,6 +290,7 @@ export default function Stats() {
   const statsMutationRef = useRef(0)
   const [error, setError] = useState('')
   const [guideOpen, setGuideOpen] = useState(false)
+  const [purchaseOpen, setPurchaseOpen] = useState(false)
 
   const [name, setName] = useState('')
   const [namePending, setNamePending] = useState(false)
@@ -458,8 +460,17 @@ export default function Stats() {
       />
 
       <div className="animate-rise space-y-6">
-        <header>
+        <header className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">我的</h1>
+          <button
+            type="button"
+            data-preview-allow
+            onClick={() => setPurchaseOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f6b352] to-[#f39c3d] px-3.5 py-1.5 text-xs font-medium text-white shadow-[0_8px_18px_-10px_rgba(240,155,50,0.9)] transition hover:brightness-[1.04] active:scale-[0.98]"
+          >
+            <span aria-hidden>☀</span>
+            元气购买
+          </button>
         </header>
 
         <section className="rounded-3xl border border-line bg-white p-6">
@@ -558,6 +569,7 @@ export default function Stats() {
       </button>
 
       <GuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <EnergyPurchaseModal open={purchaseOpen} onClose={() => setPurchaseOpen(false)} />
     </>
   )
 }

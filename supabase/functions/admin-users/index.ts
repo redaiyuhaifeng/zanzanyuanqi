@@ -24,7 +24,7 @@ const FREE_AI_LIMIT = 1
 const GUARDIAN_AI_LIMIT = 5
 
 const PROFILE_FIELDS =
-  'id, nickname, role, membership_tier, membership_type, membership_activated_at, membership_source, membership_note, created_at'
+  'id, nickname, role, energy, membership_tier, membership_type, membership_activated_at, membership_source, membership_note, created_at'
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -88,6 +88,7 @@ function normalizeUserRow(profile, authUser) {
     nickname: profile?.nickname || (email ? email.split('@')[0] : '元气同学'),
     email,
     created_at: createdAt,
+    energy: profile?.energy ?? 0,
     membership_tier: profile?.membership_tier || 'free',
     membership_type: profile?.membership_type || 'none',
     membership_activated_at: profile?.membership_activated_at || null,
@@ -197,6 +198,7 @@ async function handleList(admin, payload) {
         nickname: row.nickname,
         email: row.email,
         created_at: row.created_at,
+        energy: row.energy,
         membership_tier: row.membership_tier,
         membership_type: row.membership_type,
         membership_activated_at: row.membership_activated_at,
@@ -247,6 +249,7 @@ async function handleDetail(admin, payload) {
       nickname: row.nickname,
       email: row.email,
       created_at: row.created_at,
+      energy: row.energy,
       membership_tier: row.membership_tier,
       membership_type: row.membership_type,
       membership_activated_at: row.membership_activated_at,
@@ -404,6 +407,34 @@ async function handleNote(admin, payload, operatorId) {
   return { profile: publicProfile(updated) }
 }
 
+async function handleGrantEnergy(admin, payload, operatorId) {
+  const userId = payload?.userId
+  if (!isUuid(userId)) return fail('用户 ID 不正确', 400)
+  const amount = Number(payload?.amount)
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 99999) {
+    return fail('发放数量需为 1～99999 的整数', 400)
+  }
+  const note = clipText(payload?.note, 200)
+
+  const { data, error } = await admin.rpc('admin_grant_energy', {
+    p_user_id: userId,
+    p_amount: amount,
+    p_operator: operatorId,
+    p_note: note,
+  })
+  if (error) {
+    if (
+      error.code === 'PGRST202' ||
+      /Could not find the function|function .* does not exist/i.test(error.message || '')
+    ) {
+      return fail('数据库发放功能还没准备好：请先在 Supabase SQL Editor 运行 energy-grants.sql', 500)
+    }
+    throw error
+  }
+
+  return { energy: data, amount }
+}
+
 async function handleAudit(admin, payload) {
   const userId = payload?.userId
   if (userId && !isUuid(userId)) return fail('用户 ID 不正确', 400)
@@ -497,6 +528,7 @@ Deno.serve(async (req) => {
     if (action === 'open') return json(await handleOpen(admin, payload, user.id))
     if (action === 'revoke') return json(await handleRevoke(admin, payload, user.id))
     if (action === 'note') return json(await handleNote(admin, payload, user.id))
+    if (action === 'grant_energy') return json(await handleGrantEnergy(admin, payload, user.id))
     if (action === 'audit') return json(await handleAudit(admin, payload))
 
     return fail('不支持的操作', 400)

@@ -4,6 +4,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import Toast from '../components/Toast'
 import {
   adminGetUserDetail,
+  adminGrantEnergy,
   adminListAudit,
   adminListUsers,
   adminOpenMembership,
@@ -17,6 +18,7 @@ const ACTION_LABELS = {
   open: '开通会员',
   revoke: '取消会员',
   note: '写备注',
+  grant_energy: '发放元气',
 }
 
 function formatDateTime(value) {
@@ -63,9 +65,11 @@ function Forbidden() {
 
 function ActionDialog({ mode, detail, busy, error, onClose, onConfirm }) {
   const [note, setNote] = useState('')
+  const [amount, setAmount] = useState('')
 
   useEffect(() => {
     setNote('')
+    setAmount('')
   }, [mode, detail?.user?.id])
 
   if (!mode) return null
@@ -117,6 +121,77 @@ function ActionDialog({ mode, detail, busy, error, onClose, onConfirm }) {
               className="flex-1 rounded-2xl bg-sun py-2.5 text-sm font-medium text-white transition hover:brightness-[1.03] disabled:opacity-60"
             >
               {busy ? '正在开通…' : '确认开通买断制会员'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (mode === 'grant') {
+    const parsed = Number(amount)
+    const valid = amount.trim() !== '' && Number.isInteger(parsed) && parsed >= 1 && parsed <= 99999
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="发放元气"
+        className="fixed inset-0 z-[85] grid place-items-center px-4"
+      >
+        <div
+          aria-hidden
+          onClick={busy ? undefined : onClose}
+          className="absolute inset-0 bg-[#3a2e28]/35 backdrop-blur-[2px]"
+        />
+        <div className="animate-pop relative w-full max-w-md rounded-[24px] border border-line bg-[#fffdf7] p-6 shadow-[0_26px_50px_-26px_rgba(58,46,40,0.45),0_2px_0_#f0e3d6]">
+          <h2 className="text-base font-semibold">发放元气</h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+            给 <span className="font-medium text-ink">{nickname}</span> 发放元气（当前余额{' '}
+            <span className="font-medium tabular-nums text-ink">{detail?.user?.energy ?? 0}</span>）。
+          </p>
+          <label className="mt-4 block">
+            <span className="text-xs text-ink-soft">发放数量（1～99999 的整数）</span>
+            <input
+              type="number"
+              min={1}
+              max={99999}
+              step={1}
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="输入要发放的元气数量"
+              className="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition placeholder:text-ink-soft/60 focus:border-sun"
+            />
+          </label>
+          <label className="mt-3 block">
+            <span className="text-xs text-ink-soft">备注（选填）</span>
+            <input
+              type="text"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              maxLength={200}
+              placeholder="如：购买 6 元档（60 + 赠 8）"
+              className="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition placeholder:text-ink-soft/60 focus:border-sun"
+            />
+          </label>
+          {error && (
+            <p className="mt-3 rounded-xl bg-berry/10 px-3 py-2 text-xs text-berry">{error}</p>
+          )}
+          <div className="mt-5 flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className="rounded-2xl border border-line px-4 py-2.5 text-sm text-ink-soft transition hover:bg-cream disabled:opacity-50"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={() => valid && onConfirm({ amount: parsed, note })}
+              disabled={busy || !valid}
+              className="flex-1 rounded-2xl bg-sun py-2.5 text-sm font-medium text-white transition hover:brightness-[1.03] disabled:opacity-60"
+            >
+              {busy ? '正在发放…' : '确认发放'}
             </button>
           </div>
         </div>
@@ -228,6 +303,23 @@ function DetailModal({ userId, onClose, onChanged }) {
       } finally {
         setBusy(false)
       }
+      return
+    }
+    if (dialog === 'grant') {
+      if (busy) return
+      setBusy(true)
+      setActionError('')
+      try {
+        await adminGrantEnergy(userId, value.amount, value.note)
+        setDialog(null)
+        await loadDetail()
+        onChanged(`已向该用户发放 ${value.amount} 元气`)
+      } catch (err) {
+        setDialog(null)
+        setActionError(err.message || '发放元气失败')
+      } finally {
+        setBusy(false)
+      }
     }
   }
 
@@ -336,6 +428,10 @@ function DetailModal({ userId, onClose, onChanged }) {
                 <p className="text-xs text-ink-soft">备注</p>
                 <p className="mt-1 break-words">{user.membership_note || '—'}</p>
               </div>
+              <div>
+                <p className="text-xs text-ink-soft">当前元气</p>
+                <p className="mt-1 font-medium tabular-nums">{user.energy ?? 0}</p>
+              </div>
             </div>
 
             <div className="mt-4 rounded-2xl border border-line bg-white p-4">
@@ -424,6 +520,17 @@ function DetailModal({ userId, onClose, onChanged }) {
                   开通会员
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setActionError('')
+                  setDialog('grant')
+                }}
+                disabled={busy || !detail.has_profile}
+                className="rounded-xl border border-[#f0cfa4] bg-sun-soft/70 px-4 py-2.5 text-sm font-medium text-[#a3611c] transition hover:bg-sun-soft disabled:opacity-50"
+              >
+                发放元气
+              </button>
               {!detail.has_profile && (
                 <span className="self-center text-xs text-ink-soft">
                   该用户还没有个人资料，需先登录一次
@@ -452,8 +559,9 @@ function DetailModal({ userId, onClose, onChanged }) {
                           <span className="text-ink-soft">{formatDateTime(audit.created_at)}</span>
                         </div>
                         <p className="mt-1 text-ink-soft">
-                          来源：{sourceLabel(audit.source)}
-                          {audit.note ? ` · 备注：${audit.note}` : ''}
+                          {audit.action === 'grant_energy'
+                            ? audit.note || '管理员发放元气'
+                            : `来源：${sourceLabel(audit.source)}${audit.note ? ` · 备注：${audit.note}` : ''}`}
                         </p>
                         {audit.operator && (
                           <p className="mt-0.5 break-all text-[11px] text-ink-soft/80">
@@ -761,8 +869,9 @@ function AdminPanel() {
                         <span className="text-ink-soft">{formatDateTime(audit.created_at)}</span>
                       </div>
                       <p className="mt-1 text-ink-soft">
-                        来源：{sourceLabel(audit.source)}
-                        {audit.note ? ` · 备注：${audit.note}` : ''}
+                        {audit.action === 'grant_energy'
+                          ? audit.note || '管理员发放元气'
+                          : `来源：${sourceLabel(audit.source)}${audit.note ? ` · 备注：${audit.note}` : ''}`}
                         {audit.operator_nickname
                           ? ` · 操作人：${audit.operator_nickname}`
                           : audit.operator

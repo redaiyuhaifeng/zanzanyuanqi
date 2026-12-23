@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import NavBar from './components/NavBar'
+import EnergyGrantPopup from './components/EnergyGrantPopup'
 import { useAuth } from './context/AuthContext'
 import { usePreview } from './context/PreviewContext'
 import { warmUpApp } from './lib/preload'
@@ -61,6 +62,7 @@ function ProtectedLayout() {
   return (
     <>
       <NavBar />
+      <EnergyGrantPopup />
       {fullBleed ? (
         <main className="w-full">
           <Outlet />

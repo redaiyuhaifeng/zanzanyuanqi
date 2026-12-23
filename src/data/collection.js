@@ -74,7 +74,16 @@ export const ENERGY_QUALITY_RATE = 0.01
 export const SHOP_GOODS = [
   { kind: 'card', label: '随机盲卡', price: 18 },
   { kind: 'bag', label: '随机盲袋', price: 58 },
-  { kind: 'box', label: '随机盲盒', price: 98 },
+  { kind: 'box', label: '随机盲盒', price: 128 },
+]
+
+// 元气购买价位表（仅线下购买展示，不做线上支付；由管理员后台发放）
+export const ENERGY_PACKAGES = [
+  { yuan: 1, base: 10, bonus: 0, tag: '' },
+  { yuan: 6, base: 60, bonus: 8, tag: '热门' },
+  { yuan: 18, base: 180, bonus: 18, tag: '' },
+  { yuan: 48, base: 480, bonus: 48, tag: '' },
+  { yuan: 60, base: 600, bonus: 88, tag: '超值' },
 ]
 
 export function collectionPoints(itemType, quality = 'normal', isDuplicate = false) {

@@ -61,6 +61,10 @@ export function adminUpdateNote(userId, note = '') {
   return callAdmin('note', { userId, note })
 }
 
+export function adminGrantEnergy(userId, amount, note = '') {
+  return callAdmin('grant_energy', { userId, amount, note })
+}
+
 export function adminListAudit({ userId = null, page = 1, pageSize = 20 } = {}) {
   return callAdmin('audit', { userId, page, pageSize })
 }

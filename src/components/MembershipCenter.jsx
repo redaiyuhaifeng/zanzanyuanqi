@@ -5,7 +5,6 @@ import {
   GUARDIAN_BENEFITS,
   aiLimitOf,
   isGuardian,
-  sourceLabel,
   tierLabel,
 } from '../lib/membership'
 
@@ -71,18 +70,20 @@ export default function MembershipCenter() {
       : remaining === null
         ? '—'
         : `今日剩余 ${remaining}/${limit}`,
-    lifetime: guardian ? '已生效 · 长期有效' : '开通后长期有效',
+    lifetime: guardian ? '已生效' : '长期有效',
   }
 
   return (
     <div className="space-y-6">
       <section className="rounded-3xl border border-line bg-white p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-medium">会员中心</h2>
-            <p className="mt-1 text-xs text-ink-soft">
-              买断制会员，一次开通长期有效，不自动过期、不自动续费。
-            </p>
+            {guardian && (
+              <p className="mt-1 text-xs text-ink-soft">
+                {formatDate(profile?.membership_activated_at)} 开通 · 长期有效
+              </p>
+            )}
           </div>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium ${
@@ -95,54 +96,31 @@ export default function MembershipCenter() {
           </span>
         </div>
 
-        {guardian ? (
-          <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1.5 rounded-2xl bg-cream/70 px-4 py-3 text-xs text-ink-soft">
-            <span>
-              身份：<span className="font-medium text-ink">元气守护者</span>
-            </span>
-            <span>
-              开通时间：
-              <span className="text-ink">{formatDate(profile?.membership_activated_at)}</span>
-            </span>
-            <span>
-              来源：
-              <span className="text-ink">{sourceLabel(profile?.membership_source)}</span>
-            </span>
-            <span>
-              有效期：<span className="text-ink">长期有效</span>
-            </span>
-          </div>
-        ) : (
-          <div className="mt-4 rounded-2xl bg-cream/70 px-4 py-3 text-xs leading-relaxed text-ink-soft">
-            元气守护者采用买断制，一次开通长期有效。当前由管理员线下手动开通：完成线下付款后联系管理员，由管理员在后台为你开通，刷新页面即可生效。
-          </div>
+        {!guardian && (
+          <p className="mt-4 rounded-2xl bg-cream/70 px-4 py-2.5 text-xs text-ink-soft">
+            元气守护者长期有效，联系管理员即可开通。
+          </p>
         )}
 
-        <div className="mt-5">
-          <h3 className="text-sm font-medium">买断权益清单</h3>
-          <ul className="mt-3 space-y-2.5">
-            {GUARDIAN_BENEFITS.map((item) => (
-              <li
-                key={item.key}
-                className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-line/70 bg-[#fffdf7] px-4 py-3"
+        <ul className="mt-4 space-y-2.5">
+          {GUARDIAN_BENEFITS.map((item) => (
+            <li
+              key={item.key}
+              className="flex items-center justify-between gap-3 rounded-2xl border border-line/70 bg-[#fffdf7] px-4 py-3"
+            >
+              <p className="text-sm font-medium text-ink">{item.title}</p>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] tabular-nums ${
+                  guardian
+                    ? 'bg-mint/10 text-mint'
+                    : 'bg-cream text-ink-soft ring-1 ring-line'
+                }`}
               >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-ink">{item.title}</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{item.desc}</p>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] tabular-nums ${
-                    guardian
-                      ? 'bg-mint/10 text-mint'
-                      : 'bg-cream text-ink-soft ring-1 ring-line'
-                  }`}
-                >
-                  {benefitStatus[item.key]}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+                {benefitStatus[item.key]}
+              </span>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   )

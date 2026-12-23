@@ -435,6 +435,25 @@ export async function listEnergyLedger() {
   return data ?? []
 }
 
+// 查询本人还没弹过窗提醒的元气发放记录（用户在 RLS 下只能读到自己的）
+export async function listPendingEnergyGrants() {
+  if (IS_PREVIEW_SNAPSHOT || isPreviewActive()) return []
+  const { data, error } = await supabase
+    .from('energy_grants')
+    .select('id, amount')
+    .is('notified_at', null)
+
+  if (error) throw error
+  return data ?? []
+}
+
+// 用户点「收下啦」后标记已读，之后不再弹窗
+export async function markEnergyGrantsNotified() {
+  if (IS_PREVIEW_SNAPSHOT || isPreviewActive()) return
+  const { error } = await supabase.rpc('mark_energy_grants_notified')
+  if (error) throw error
+}
+
 // ---------------- 日常任务 ----------------
 
 // 记元气流水 + 更新总量，日常与项目子任务共用
