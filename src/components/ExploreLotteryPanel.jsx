@@ -1,17 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
+import ConfirmDialog from './ConfirmDialog'
 import ScratchSurface from './ScratchSurface'
 import { useAuth } from '../context/AuthContext'
 import {
   completeLotteryTask,
   createLottery,
   exploreErrorMessage,
+  refreshLotteryTask,
   settleLottery,
 } from '../lib/explore'
+import { isGuardian } from '../lib/membership'
 import {
   LOTTERY_BASE_REWARD,
   LOTTERY_LUCKY_NUMBERS,
+  LOTTERY_REFRESH_COST,
+  LOTTERY_REFRESH_LIMIT,
   SCRATCH_REVEAL_RATIO,
   countLuckyHits,
+  drawReplacementTask,
   luckyMultiplier,
 } from '../data/explore'
 
@@ -68,10 +74,13 @@ function LuckyNumbers({ numbers = [], highlight = false, compact = false, celebr
 }
 
 export default function ExploreLotteryPanel({ lottery, reload, applyState, notify }) {
-  const { user, patchProfile } = useAuth()
+  const { user, profile, patchProfile } = useAuth()
+  const guardian = isGuardian(profile)
   const [selectedTicket, setSelectedTicket] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [busyTask] = useState(null)
+  const [refreshingTask, setRefreshingTask] = useState(null)
+  const [confirmRefresh, setConfirmRefresh] = useState(null)
   const [optimistic, setOptimistic] = useState(null)
   const [celebrate, setCelebrate] = useState(false)
   const [displayReward, setDisplayReward] = useState(0)
@@ -105,6 +114,8 @@ export default function ExploreLotteryPanel({ lottery, reload, applyState, notif
   const allDone = tasks.length > 0 && doneCount === tasks.length
   const dbSettled = Boolean(lottery && (lottery.scratched || lottery.status === 'done'))
   const settled = dbSettled || Boolean(optimistic)
+  const refreshesUsed = Number(lottery?.refreshes_used) || 0
+  const remainingRefresh = Math.max(0, LOTTERY_REFRESH_LIMIT - refreshesUsed)
   const luckyNumbers = Array.isArray(lottery?.lucky_numbers) ? lottery.lucky_numbers : []
   const hits = settled
     ? optimistic
@@ -191,6 +202,45 @@ export default function ExploreLotteryPanel({ lottery, reload, applyState, notif
         reload().catch(() => {})
       }
     })
+  }
+
+  async function handleRefresh(task) {
+    const current = lotteryRef.current
+    if (!current || current.status !== 'active' || refreshingTask) return
+    setRefreshingTask(task.id)
+    try {
+      const newTask = drawReplacementTask(current.tasks || [], task.id)
+      const result = await refreshLotteryTask(current.id, task.id, newTask)
+      applyLottery(result.lottery)
+      if (typeof result.energy === 'number') {
+        patchProfile(() => ({ energy: result.energy }))
+      }
+      notify('任务已刷新')
+    } catch (err) {
+      notify(exploreErrorMessage(err))
+      reload().catch(() => {})
+    } finally {
+      setRefreshingTask(null)
+    }
+  }
+
+  function handleRefreshClick(task) {
+    const current = lotteryRef.current
+    if (!current || current.status !== 'active' || !task || task.done) return
+    if ((Number(current.refreshes_used) || 0) >= LOTTERY_REFRESH_LIMIT) {
+      notify('今日刷新次数已用完')
+      return
+    }
+    if (!guardian) {
+      const energy = profile?.energy ?? 0
+      if (energy < LOTTERY_REFRESH_COST) {
+        notify(`元气不足，还差 ${LOTTERY_REFRESH_COST - energy} 元气`)
+        return
+      }
+      setConfirmRefresh(task)
+      return
+    }
+    handleRefresh(task)
   }
 
   async function handleRevealReward() {
@@ -358,7 +408,9 @@ export default function ExploreLotteryPanel({ lottery, reload, applyState, notif
               <span className="tabular-nums">
                 任务进度 {doneCount}/{tasks.length}
               </span>
-              <span>{settled ? '今日已结束' : '勾选完成后不可取消'}</span>
+              <span className="tabular-nums">
+                {settled ? '今日已结束' : `剩余刷新 ${remainingRefresh}/${LOTTERY_REFRESH_LIMIT}`}
+              </span>
             </div>
             <div className="relative mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#f0e4d5]">
               <div
@@ -369,12 +421,12 @@ export default function ExploreLotteryPanel({ lottery, reload, applyState, notif
 
             <ul className="relative mt-3 space-y-1">
               {tasks.map((task) => (
-                <li key={task.id}>
+                <li key={task.id} className="flex items-center gap-1.5">
                   <button
                     type="button"
                     disabled={task.done || busyTask !== null || lottery.status !== 'active'}
                     onClick={() => handleTask(task.id)}
-                    className={`flex w-full items-start gap-2.5 rounded-[13px] px-2 py-2 text-left transition ${
+                    className={`flex min-w-0 flex-1 items-start gap-2.5 rounded-[13px] px-2 py-2 text-left transition ${
                       task.done
                         ? 'cursor-default bg-[#f1faf5]'
                         : 'hover:bg-white/85 disabled:opacity-60'
@@ -406,6 +458,24 @@ export default function ExploreLotteryPanel({ lottery, reload, applyState, notif
                       </span>
                     </span>
                   </button>
+                  {lottery.status === 'active' && !task.done ? (
+                    <button
+                      type="button"
+                      onClick={() => handleRefreshClick(task)}
+                      disabled={
+                        remainingRefresh <= 0 || refreshingTask !== null || busyTask !== null
+                      }
+                      className="w-[88px] shrink-0 rounded-full border border-[#e3d1bb] bg-white/80 px-2 py-1.5 text-center text-[10px] font-medium text-[#a3611c] transition hover:border-sun/60 hover:bg-sun-soft/40 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {refreshingTask === task.id
+                        ? '刷新中…'
+                        : guardian
+                          ? '刷新 · 免费'
+                          : `刷新 · ${LOTTERY_REFRESH_COST} 元气`}
+                    </button>
+                  ) : (
+                    <span aria-hidden className="w-[88px] shrink-0" />
+                  )}
                 </li>
               ))}
             </ul>
@@ -520,6 +590,20 @@ export default function ExploreLotteryPanel({ lottery, reload, applyState, notif
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmRefresh)}
+        title="刷新这条任务？"
+        body={`消耗 ${LOTTERY_REFRESH_COST} 元气换一条新任务。`}
+        confirmLabel="刷新"
+        cancelLabel="再想想"
+        onConfirm={() => {
+          const pending = confirmRefresh
+          setConfirmRefresh(null)
+          if (pending) handleRefresh(pending)
+        }}
+        onClose={() => setConfirmRefresh(null)}
+      />
     </div>
   )
 }

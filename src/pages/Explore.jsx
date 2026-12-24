@@ -7,7 +7,7 @@ import { INNER_BACKGROUND_URL } from '../lib/assets'
 import { exploreErrorMessage, loadExploreState } from '../lib/explore'
 import { exploreCacheKey, peekCache, refreshCache, setCache } from '../lib/cache'
 import { toKey } from '../lib/checkin'
-import { GRID_DAILY_LIMIT } from '../data/explore'
+import { gridDailyLimitOf } from '../lib/membership'
 
 const POSTCARD_TONES = {
   grid: {
@@ -186,7 +186,8 @@ function pickSelected(state) {
 }
 
 export default function Explore() {
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
+  const gridLimit = gridDailyLimitOf(profile)
   const todayKey = toKey(new Date())
   const cacheKey = exploreCacheKey(todayKey)
   const cachedState = peekCache(cacheKey)
@@ -270,13 +271,13 @@ export default function Explore() {
   const doneGrids = grids.filter((grid) => grid.status === 'done').length
   const activeGrid = grids.find((grid) => grid.status === 'active') || null
 
-  let gridStatus = `今日 ${createdGrids}/${GRID_DAILY_LIMIT} · 可开始`
+  let gridStatus = `今日 ${createdGrids}/${gridLimit} · 可开始`
   if (activeGrid) {
-    gridStatus = `进行中 · ${activeGrid.mode === 'scratch' ? '刮刮乐' : '普通'} · 今日 ${createdGrids}/${GRID_DAILY_LIMIT}`
-  } else if (createdGrids >= GRID_DAILY_LIMIT) {
+    gridStatus = `进行中 · ${activeGrid.mode === 'scratch' ? '刮刮乐' : '普通'} · 今日 ${createdGrids}/${gridLimit}`
+  } else if (createdGrids >= gridLimit) {
     gridStatus = `今日已完成 ${doneGrids} 张 · 次数已用完`
   } else if (doneGrids > 0) {
-    gridStatus = `已完成 ${doneGrids} 张 · 今日 ${createdGrids}/${GRID_DAILY_LIMIT}`
+    gridStatus = `已完成 ${doneGrids} 张 · 今日 ${createdGrids}/${gridLimit}`
   }
 
   const lotteryTasks = Array.isArray(lottery?.tasks) ? lottery.tasks : []
@@ -449,6 +450,7 @@ export default function Explore() {
                         >
                           <ExploreGridPanel
                             grids={grids}
+                            limit={gridLimit}
                             reload={reload}
                             applyState={applyState}
                             notify={notify}

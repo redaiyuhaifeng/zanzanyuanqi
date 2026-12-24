@@ -4,7 +4,15 @@ import { CHECKIN_TYPES } from '../lib/checkin'
 const MAX_NOTE = 50
 const MAX_LABEL = 8
 
-export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '', busy = false }) {
+export default function CheckinModal({
+  open,
+  onClose,
+  onConfirm,
+  dateLabel = '',
+  busy = false,
+  isBackfill = false,
+  remaining = null,
+}) {
   const [type, setType] = useState('')
   const [label, setLabel] = useState('')
   const [note, setNote] = useState('')
@@ -76,7 +84,7 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '',
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="今天打卡"
+        aria-label={isBackfill ? '补签' : '今天打卡'}
         inert={!open}
         className={`relative w-[min(92vw,440px)] max-h-[88vh] overflow-y-auto rounded-[26px] border border-line/70 bg-[#fffdf7] p-6 shadow-[0_26px_50px_-26px_rgba(58,46,40,0.45),0_2px_0_#f0e3d6] transition-all duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           open ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-2 scale-[0.96] opacity-0'
@@ -84,7 +92,9 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '',
       >
         <header className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs tracking-[0.18em] text-ink-soft">今天</p>
+            <p className="text-xs tracking-[0.18em] text-ink-soft">
+              {isBackfill ? '补签' : '今天'}
+            </p>
             <h2 className="mt-1 text-lg font-semibold">{dateLabel}</h2>
           </div>
           <button
@@ -98,7 +108,9 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '',
         </header>
 
         <div className="mt-5">
-          <p className="text-sm font-medium">今天在攒什么元气</p>
+          <p className="text-sm font-medium">
+            {isBackfill ? '那天在攒什么元气' : '今天在攒什么元气'}
+          </p>
           <div className="mt-3 grid grid-cols-5 gap-1.5">
             {CHECKIN_TYPES.map((item) => {
               const active = type === item.id
@@ -152,7 +164,7 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '',
         <div className="mt-4">
           <div className="flex items-baseline justify-between">
             <label htmlFor="checkin-note" className="text-sm font-medium">
-              今天的一句话
+              {isBackfill ? '那天的一句话' : '今天的一句话'}
             </label>
             <span className="text-[11px] tabular-nums text-ink-soft">
               {note.length}/{MAX_NOTE}
@@ -164,13 +176,15 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '',
             onChange={(event) => setNote(event.target.value.slice(0, MAX_NOTE))}
             maxLength={MAX_NOTE}
             rows={3}
-            placeholder="写点什么记录今天吧…"
+            placeholder={isBackfill ? '写点什么记录那天吧…' : '写点什么记录今天吧…'}
             className="mt-2 w-full resize-none rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm leading-relaxed outline-none transition placeholder:text-ink-soft/60 focus:border-sun"
           />
         </div>
 
         <p className="mt-3 rounded-2xl bg-cream px-4 py-2.5 text-[11px] leading-relaxed text-ink-soft">
-          打卡只记录今天，之前的格子补不了。断一天也不会扣元气。
+          {isBackfill
+            ? `补签计入连续打卡。${typeof remaining === 'number' ? `本月还剩 ${remaining} 次。` : ''}`
+            : '断一天也不会扣元气。'}
         </p>
 
         <div className="mt-5 flex gap-2">
@@ -187,7 +201,7 @@ export default function CheckinModal({ open, onClose, onConfirm, dateLabel = '',
             disabled={!ready || busy}
             className="flex-1 rounded-2xl bg-sun py-3 text-sm font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-soft disabled:shadow-none"
           >
-            {busy ? '保存中…' : '确认打卡'}
+            {busy ? '保存中…' : isBackfill ? '确认补签' : '确认打卡'}
           </button>
         </div>
       </div>

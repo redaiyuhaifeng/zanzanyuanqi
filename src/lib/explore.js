@@ -1,12 +1,12 @@
 import { supabase } from './supabase'
 import { getProfile } from './api'
+import { gridDailyLimitOf } from './membership'
 import { IS_PREVIEW_SNAPSHOT, blockPreviewAction, isPreviewActive } from './preview'
 import { previewExploreState } from './previewData'
 import { toKey } from './checkin'
 import {
   GRID_CELL_MAX,
   GRID_CELLS,
-  GRID_DAILY_LIMIT,
   GRID_REWARD,
   GRID_SCRATCH_OPEN_LIMIT,
   LOTTERY_BASE_REWARD,
@@ -160,8 +160,12 @@ export async function createGrid(userId, cells, scratch = false) {
   if (rows.some((row) => row.status === 'active')) {
     throw new Error('还有一张九宫格没做完，先完成或放弃它')
   }
-  if (rows.length >= GRID_DAILY_LIMIT) {
-    throw new Error('今天已经做满两张九宫格了')
+  const profile = await getProfile(userId)
+  const limit = gridDailyLimitOf(profile)
+  if (rows.length >= limit) {
+    throw new Error(
+      limit > 1 ? '今天已经做满两次九宫格了' : '今天已经做完一次九宫格了',
+    )
   }
 
   const { data, error } = await supabase
@@ -345,8 +349,7 @@ export async function completeLotteryTask(lotteryId, taskId) {
   return updated
 }
 
-export async function settleLottery(userId, lotteryId) {
-  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
+export async function settleLottery(userId, lotteryId) {  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
   const lottery = await getLottery(lotteryId)
   const storedHits = countLuckyHits(lottery.lucky_numbers || [])
 
@@ -404,4 +407,28 @@ export async function settleLottery(userId, lotteryId) {
 
   const energy = await awardEnergy(userId, reward, '任意彩票奖励')
   return { lottery: updated, energyReward: reward, multiplier, hits, energy }
+}
+
+// 刷新某条彩票任务：扣元气（会员免费）、计次数、替换任务由服务端一次完成
+export async function refreshLotteryTask(lotteryId, taskId, newTask) {
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
+  const { data, error } = await supabase.rpc('refresh_lottery_task', {
+    p_lottery_id: lotteryId,
+    p_task_id: taskId,
+    p_new_task: newTask,
+  })
+  if (error) {
+    if (error.code === 'PGRST202' || /refresh_lottery_task/i.test(error.message || '')) {
+      throw new Error('刷新服务暂时不可用，请稍后再试')
+    }
+    throw error
+  }
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row || !row.lottery) throw new Error('刷新没有返回结果')
+  return {
+    lottery: row.lottery,
+    energy: typeof row.energy === 'number' ? row.energy : null,
+    cost: Number(row.cost) || 0,
+    remaining: Number(row.remaining),
+  }
 }

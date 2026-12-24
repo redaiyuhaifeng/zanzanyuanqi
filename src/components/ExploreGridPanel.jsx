@@ -121,7 +121,7 @@ function GridConfirmDialog({ open, scratchMode, onToggle, busy, onClose, onConfi
   )
 }
 
-export default function ExploreGridPanel({ grids, reload, applyState, notify }) {
+export default function ExploreGridPanel({ grids, limit = GRID_DAILY_LIMIT, reload, applyState, notify }) {
   const { user, patchProfile } = useAuth()
   const [draft, setDraft] = useState(() => Array(GRID_CELLS).fill(''))
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -164,7 +164,7 @@ export default function ExploreGridPanel({ grids, reload, applyState, notify }) 
 
   const activeGrid = grids.find((grid) => grid.status === 'active') || null
   const doneGrids = grids.filter((grid) => grid.status === 'done')
-  const remaining = Math.max(0, GRID_DAILY_LIMIT - grids.length)
+  const remaining = Math.max(0, limit - grids.length)
   const displayGrid =
     activeGrid ||
     justFinished ||
@@ -341,7 +341,7 @@ export default function ExploreGridPanel({ grids, reload, applyState, notify }) 
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded-full bg-sun-soft/70 px-3 py-1 text-[11px] font-medium tabular-nums text-[#a3611c]">
-            今日 {grids.length}/{GRID_DAILY_LIMIT}
+            今日 {grids.length}/{limit}
           </span>
           {isActive && (
             <button
@@ -407,7 +407,7 @@ export default function ExploreGridPanel({ grids, reload, applyState, notify }) 
               🗂
             </span>
             <p className="text-xs leading-relaxed text-ink-soft">
-              今日两张九宫格已用完，明天再来吧。
+              今日九宫格次数已用完，明天再来吧。
             </p>
           </div>
         )
@@ -450,7 +450,7 @@ export default function ExploreGridPanel({ grids, reload, applyState, notify }) 
                   再写一张
                 </button>
               ) : remaining === 0 ? (
-                <span className="text-[11px] text-ink-soft">今日两张已做满</span>
+                <span className="text-[11px] text-ink-soft">今日次数已做满</span>
               ) : null}
             </div>
           ) : (

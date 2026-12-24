@@ -114,6 +114,90 @@ export async function saveDayCheckin(userId, { day, type, label, note }) {
   }
 }
 
+// 会员补签：只能补本月已过去且未打卡的日子，每月 5 次（不结转），+1 元气。
+// 会员身份、次数、日期全部由服务端函数校验发放。
+export async function backfillDayCheckin(userId, { day, type, label, note }) {
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return blockPreviewAction()
+  const { data, error } = await supabase.rpc('backfill_day_checkin', {
+    p_day: day,
+    p_type: type,
+    p_label: label || null,
+    p_note: note || null,
+  })
+
+  if (error) {
+    if (error.code === 'PGRST202' || /backfill_day_checkin/i.test(error.message || '')) {
+      throw new Error('补签服务暂时不可用，请稍后再试')
+    }
+    throw error
+  }
+
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new Error('补签没有返回结果')
+
+  const baseGained = Number(row.base_gained) || 0
+  return {
+    created: Boolean(row.created),
+    baseGained,
+    energy: Number(row.energy) || 0,
+    used: Number(row.used) || 0,
+    remaining: Number(row.remaining) || 0,
+  }
+}
+
+// 本月已用补签次数（按北京时间自然月）
+export async function listMonthMakeupDays(month = todayShanghaiKey().slice(0, 7)) {
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return []
+  const { data, error } = await supabase
+    .from('checkin_makeups')
+    .select('day')
+    .eq('month', month)
+  if (error) {
+    if (error.code === '42P01' || /relation .* does not exist/i.test(error.message || '')) {
+      return []
+    }
+    throw error
+  }
+  return (data ?? []).map((row) => row.day)
+}
+
+// 今日九宫格已创建张数（含放弃的）
+export async function getTodayGridCount() {
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return 0
+  const { data, error } = await supabase
+    .from('explore_grids')
+    .select('id')
+    .eq('day', todayShanghaiKey())
+  if (error) {
+    if (error.code === '42P01' || /relation .* does not exist/i.test(error.message || '')) {
+      return 0
+    }
+    throw error
+  }
+  return (data ?? []).length
+}
+
+// 今日彩票已用刷新次数
+export async function getTodayLotteryRefreshes() {
+  if (IS_PREVIEW_SNAPSHOT && isPreviewActive()) return 0
+  const { data, error } = await supabase
+    .from('explore_lotteries')
+    .select('refreshes_used')
+    .eq('day', todayShanghaiKey())
+    .maybeSingle()
+  if (error) {
+    if (
+      error.code === '42P01' ||
+      error.code === '42703' ||
+      /relation .* does not exist|column .* does not exist/i.test(error.message || '')
+    ) {
+      return 0
+    }
+    throw error
+  }
+  return Number(data?.refreshes_used) || 0
+}
+
 // ---------------- 会员权益计数（仅展示用，最终以后端为准） ----------------
 
 export async function getTodayAiUsage(userId, feature = AI_FEATURE) {

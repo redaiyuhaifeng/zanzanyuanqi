@@ -1,8 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { getTodayAiUsage, getTodayBonusClaimed } from '../lib/api'
 import {
+  getTodayAiUsage,
+  getTodayBonusClaimed,
+  getTodayGridCount,
+  getTodayLotteryRefreshes,
+  listMonthMakeupDays,
+} from '../lib/api'
+import {
+  GRID_FREE_DAILY_LIMIT,
+  GRID_GUARDIAN_DAILY_LIMIT,
   GUARDIAN_BENEFITS,
+  LOTTERY_REFRESH_COST,
+  LOTTERY_REFRESH_LIMIT,
+  MAKEUP_MONTHLY_LIMIT,
   aiLimitOf,
   isGuardian,
   tierLabel,
@@ -26,6 +37,9 @@ export default function MembershipCenter() {
 
   const [aiUsed, setAiUsed] = useState(null)
   const [bonusClaimed, setBonusClaimed] = useState(null)
+  const [makeupUsed, setMakeupUsed] = useState(null)
+  const [gridCount, setGridCount] = useState(null)
+  const [refreshUsed, setRefreshUsed] = useState(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -38,11 +52,19 @@ export default function MembershipCenter() {
     Promise.all([
       getTodayAiUsage(user.id).catch(() => null),
       getTodayBonusClaimed(user.id).catch(() => null),
+      listMonthMakeupDays()
+        .then((days) => days.length)
+        .catch(() => null),
+      getTodayGridCount().catch(() => null),
+      getTodayLotteryRefreshes().catch(() => null),
     ])
-      .then(([used, claimed]) => {
+      .then(([used, claimed, makeup, grids, refreshes]) => {
         if (cancelled) return
         setAiUsed(typeof used === 'number' ? used : null)
         setBonusClaimed(claimed === null ? null : Boolean(claimed))
+        setMakeupUsed(typeof makeup === 'number' ? makeup : null)
+        setGridCount(typeof grids === 'number' ? grids : null)
+        setRefreshUsed(typeof refreshes === 'number' ? refreshes : null)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -53,6 +75,12 @@ export default function MembershipCenter() {
   }, [user, profile])
 
   const remaining = aiUsed === null ? null : Math.max(0, limit - aiUsed)
+  const makeupRemaining =
+    makeupUsed === null ? null : Math.max(0, MAKEUP_MONTHLY_LIMIT - makeupUsed)
+  const gridRemaining =
+    gridCount === null ? null : Math.max(0, GRID_GUARDIAN_DAILY_LIMIT - gridCount)
+  const refreshRemaining =
+    refreshUsed === null ? null : Math.max(0, LOTTERY_REFRESH_LIMIT - refreshUsed)
 
   const benefitStatus = {
     canvas: guardian ? '已开启' : '未开启',
@@ -70,6 +98,27 @@ export default function MembershipCenter() {
       : remaining === null
         ? '—'
         : `今日剩余 ${remaining}/${limit}`,
+    makeup: guardian
+      ? loading
+        ? '读取中…'
+        : makeupRemaining === null
+          ? '—'
+          : `本月剩余 ${makeupRemaining}/${MAKEUP_MONTHLY_LIMIT}`
+      : '未开启',
+    grid_limit: guardian
+      ? loading
+        ? '读取中…'
+        : gridRemaining === null
+          ? '—'
+          : `今日剩余 ${gridRemaining}/${GRID_GUARDIAN_DAILY_LIMIT}`
+      : `每日 ${GRID_FREE_DAILY_LIMIT} 次`,
+    lottery_refresh: guardian
+      ? loading
+        ? '读取中…'
+        : refreshRemaining === null
+          ? '—'
+          : `今日剩余 ${refreshRemaining}/${LOTTERY_REFRESH_LIMIT}`
+      : `${LOTTERY_REFRESH_COST} 元气/次`,
     lifetime: guardian ? '已生效' : '长期有效',
   }
 

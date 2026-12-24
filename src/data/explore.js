@@ -1,6 +1,14 @@
 // 探索模块：规则常量、彩票任务池与随机工具
+import {
+  GRID_FREE_DAILY_LIMIT,
+  GRID_GUARDIAN_DAILY_LIMIT,
+  LOTTERY_REFRESH_COST,
+  LOTTERY_REFRESH_LIMIT,
+} from '../lib/membership'
 
-export const GRID_DAILY_LIMIT = 2
+// 默认（元气旅人）每天 1 张；会员每天 2 张，见 gridDailyLimitOf
+export const GRID_DAILY_LIMIT = GRID_FREE_DAILY_LIMIT
+export { GRID_GUARDIAN_DAILY_LIMIT, LOTTERY_REFRESH_COST, LOTTERY_REFRESH_LIMIT }
 export const GRID_REWARD = 15
 export const GRID_SIZE = 3
 export const GRID_CELLS = GRID_SIZE * GRID_SIZE
@@ -148,4 +156,26 @@ export function drawLotteryTasks(random = Math.random) {
       done: false,
     }
   })
+}
+
+// 刷新彩票任务：从同领域里换一条、且不与当前 5 条重复
+export function drawReplacementTask(tasks = [], taskId, random = Math.random) {
+  const current = tasks.find((task) => task.id === taskId)
+  if (!current) throw new Error('找不到这个任务')
+  const domain = LOTTERY_DOMAINS.find((item) => item.label === current.domain)
+  if (!domain) throw new Error('找不到这个任务')
+
+  const usedTexts = new Set(tasks.map((task) => task.text))
+  const usedIds = new Set(tasks.map((task) => task.id))
+  const candidates = domain.tasks
+    .map((text, index) => ({
+      id: `${domain.key}-${index + 1}`,
+      domain: domain.label,
+      text,
+      done: false,
+    }))
+    .filter((task) => !usedTexts.has(task.text) && !usedIds.has(task.id))
+    .filter((task) => task.id !== taskId)
+  if (candidates.length === 0) throw new Error('暂时没有可刷新的任务')
+  return candidates[Math.floor(random() * candidates.length)]
 }

@@ -6,8 +6,10 @@ import CheckinModal from '../components/CheckinModal'
 import Toast from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
 import {
+  backfillDayCheckin,
   listDayCheckins,
   listEnergyLedger,
+  listMonthMakeupDays,
   listProjects,
   listRoutineLogs,
   listRoutines,
@@ -15,7 +17,7 @@ import {
   syncMonthCheckinRewards,
 } from '../lib/api'
 import { CHECKIN_ENERGY } from '../lib/constants'
-import { GUARDIAN_DAILY_BONUS, isGuardian } from '../lib/membership'
+import { GUARDIAN_DAILY_BONUS, MAKEUP_MONTHLY_LIMIT, isGuardian } from '../lib/membership'
 import { checkinName, fromKey, streakDays, toKey, typeOf } from '../lib/checkin'
 import { INNER_BACKGROUND_URL } from '../lib/assets'
 import {
@@ -83,6 +85,10 @@ export default function Todo() {
   const checkinsHydratedRef = useRef(hasCache(CACHE_KEYS.dayCheckins))
   const [modalOpen, setModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  // 本月已用补签次数（null 表示还没读到）
+  const [makeupUsed, setMakeupUsed] = useState(null)
+  // 当前正在补签的日期键
+  const [backfillKey, setBackfillKey] = useState(null)
   const todayKey = toKey(new Date())
   // 左侧面板当前看的是哪一天，默认今天
   const [selectedKey, setSelectedKey] = useState(todayKey)
@@ -172,6 +178,10 @@ export default function Todo() {
         // 累计数字拿不到不影响打卡主流程，保持上一次的值即可
       })
 
+    const makeupJob = listMonthMakeupDays()
+      .then((days) => setMakeupUsed(days.length))
+      .catch(() => {})
+
     const [nextRoutines, nextLogs, nextProjects] = await Promise.all([
       refreshCache(CACHE_KEYS.routines, listRoutines),
       refreshCache(CACHE_KEYS.routineLogs, listRoutineLogs),
@@ -181,7 +191,7 @@ export default function Todo() {
     setLogs(nextLogs)
     setProjects(nextProjects)
 
-    await Promise.all([checkinsJob, ledgerJob])
+    await Promise.all([checkinsJob, ledgerJob, makeupJob])
   }, [claimMonthRewards])
 
   useEffect(() => {
@@ -433,8 +443,84 @@ export default function Todo() {
     }
   }
 
+  // 补签：只补本月已过去且未打卡的日子，服务端校验会员身份与本月次数并 +1 元气
+  async function handleBackfill(targetKey, { type, label, note }) {
+    if (!user || saving || !targetKey) return
+    setSaving(true)
+    const previousCheckins = checkins
+    const previousLedgerCache = peekCache(CACHE_KEYS.energyLedger)
+    const row = { type, label, note }
+    try {
+      const result = await backfillDayCheckin(user.id, {
+        day: targetKey,
+        type,
+        label,
+        note,
+      })
+      const nextCheckins = { ...previousCheckins, [targetKey]: row }
+      setCheckins(nextCheckins)
+      const cachedRows = peekCache(CACHE_KEYS.dayCheckins)
+      if (Array.isArray(cachedRows)) {
+        const nextRow = { day: targetKey, type, label: label || null, note: note || null }
+        const nextRows = cachedRows.some((item) => item.day === targetKey)
+          ? cachedRows.map((item) => (item.day === targetKey ? { ...item, ...nextRow } : item))
+          : [...cachedRows, nextRow].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+        setCache(CACHE_KEYS.dayCheckins, nextRows)
+      }
+      if (typeof result.energy === 'number') {
+        patchProfile(() => ({ energy: result.energy }))
+      } else if (result.baseGained > 0) {
+        patchProfile((prev) => ({ energy: (prev?.energy ?? 0) + result.baseGained }))
+      }
+      if (result.baseGained > 0) {
+        setTotalEarned((prev) => prev + result.baseGained)
+        if (Array.isArray(previousLedgerCache)) {
+          setCache(CACHE_KEYS.energyLedger, [
+            {
+              delta: result.baseGained,
+              reason: 'checkin',
+              note: '补签打卡',
+              created_at: new Date().toISOString(),
+            },
+            ...previousLedgerCache,
+          ])
+        }
+      }
+      setMakeupUsed(result.used)
+      setBackfillKey(null)
+      const dateText = fromKey(targetKey).toLocaleDateString('zh-CN', {
+        month: 'long',
+        day: 'numeric',
+      })
+      const baseText = `${dateText}已补签 · 元气 +${result.baseGained}`
+      setFlash(baseText)
+      // 补签计入当月打卡天数，跨过节点立即发放月度奖励
+      const monthPrefixNow = todayKey.slice(0, 7)
+      const nextMonthCount =
+        Object.keys(nextCheckins).filter((key) => key.startsWith(monthPrefixNow)).length
+      if (nextMonthCount >= 7) {
+        claimMonthRewards(monthPrefixNow, nextMonthCount).then((rewardResult) => {
+          if (rewardResult.granted?.length) {
+            const labels = rewardResult.granted
+              .map((kind) => (kind === 'bag' ? '盲袋' : '盲卡'))
+              .join('、')
+            setFlash(`${baseText} · 签到奖励${labels}已放入我的 · 待拆`)
+          } else if (rewardResult.error?.message) {
+            setFlash(`${baseText} · ${rewardResult.error.message}`)
+          }
+        })
+      }
+    } catch (err) {
+      setFlash(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const monthPrefix = todayKey.slice(0, 7)
   const monthCount = Object.keys(checkins).filter((key) => key.startsWith(monthPrefix)).length
+  const makeupRemaining =
+    makeupUsed === null ? null : Math.max(0, MAKEUP_MONTHLY_LIMIT - makeupUsed)
   const streak = streakDays(checkins)
   const now = new Date()
   const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
@@ -458,6 +544,11 @@ export default function Todo() {
   const isTodaySelected = selectedKey === todayKey
   const selectedInfo = checkins[selectedKey]
   const selectedType = selectedInfo ? typeOf(selectedInfo.type) : null
+  const canBackfillDay =
+    guardian &&
+    selectedKey < todayKey &&
+    selectedKey.slice(0, 7) === monthPrefix &&
+    !selectedInfo
 
   return (
     <>
@@ -640,10 +731,6 @@ export default function Todo() {
                   <p className="rounded-2xl bg-white/70 px-4 py-3 text-sm leading-relaxed">
                     {selectedInfo.note || '这天没写备注'}
                   </p>
-
-                  <p className="text-[11px] leading-relaxed text-ink-soft">
-                    过去的格子只能看，不能补签；想补的话，明天重新开始就好。
-                  </p>
                 </>
               ) : (
                 <div className="flex flex-col items-center gap-2.5 rounded-2xl bg-white/60 px-4 py-8 text-center">
@@ -651,8 +738,20 @@ export default function Todo() {
                     🍃
                   </span>
                   <p className="text-[11px] leading-relaxed text-ink-soft">
-                    这天没有打卡记录。过去的格子只能看，不能补签。
+                    这天没有打卡记录。
                   </p>
+                  {canBackfillDay && (
+                    <button
+                      type="button"
+                      disabled={makeupRemaining === 0}
+                      onClick={() => setBackfillKey(selectedKey)}
+                      className="rounded-full bg-sun px-4 py-1.5 text-xs font-medium text-white shadow-[0_10px_20px_-12px_rgba(245,158,66,0.9)] transition hover:brightness-[1.03] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                    >
+                      {makeupRemaining === null
+                        ? '补签'
+                        : `补签 · 本月剩 ${makeupRemaining}/${MAKEUP_MONTHLY_LIMIT} 次`}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -696,6 +795,18 @@ export default function Todo() {
         onConfirm={handleCheckin}
         busy={saving}
         dateLabel={todayLabel}
+      />
+
+      <CheckinModal
+        open={Boolean(backfillKey)}
+        onClose={() => {
+          if (!saving) setBackfillKey(null)
+        }}
+        onConfirm={(payload) => handleBackfill(backfillKey, payload)}
+        busy={saving}
+        dateLabel={backfillKey ? dayLabel(backfillKey) : ''}
+        isBackfill
+        remaining={makeupRemaining}
       />
 
       {flight && (
