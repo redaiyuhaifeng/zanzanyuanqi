@@ -18,9 +18,9 @@ const LINE_INPUT =
   'w-full border-0 border-b border-line bg-transparent px-1 pb-2 pt-1 text-lg text-ink outline-none transition placeholder:text-ink-soft/60 focus:border-sun'
 
 const MODES = [
-  { key: 'template', label: '从模板创建', icon: '📋', desc: '四六级 / 考研阶段清单，可勾选' },
-  { key: 'ai', label: 'AI 帮我拆', icon: '✨', desc: '告诉小元目标，智能拆三层步骤' },
-  { key: 'blank', label: '空白项目', icon: '📄', desc: '先立契约，阶段任务慢慢加' },
+  { key: 'template', label: '从模板创建', icon: '📋' },
+  { key: 'ai', label: 'AI 帮我拆', icon: '✨' },
+  { key: 'blank', label: '空白项目', icon: '📄' },
 ]
 
 let seed = 0
@@ -360,7 +360,7 @@ export default function ProjectModal({
               立一份新的目标契约
             </h2>
             <p className="mt-1.5 text-sm text-ink-soft">
-              正在进行的项目 {activeCount}/{limit} 个 · 完成结算领元气
+              正在进行的项目 {activeCount}/{limit} 个
             </p>
           </div>
           <button
@@ -383,7 +383,7 @@ export default function ProjectModal({
                 type="button"
                 onClick={() => setMode(item.key)}
                 aria-pressed={active}
-                className={`rounded-2xl px-3 py-3 text-left transition ${
+                className={`rounded-2xl px-3 py-3 text-center transition ${
                   active
                     ? 'bg-[#fff1da] ring-2 ring-sun'
                     : 'bg-white/60 ring-1 ring-line hover:bg-white/90'
@@ -392,9 +392,6 @@ export default function ProjectModal({
                 <span className="block whitespace-nowrap text-sm font-semibold text-ink sm:text-base">
                   <span aria-hidden className="mr-1 hidden sm:inline">{item.icon}</span>
                   {item.label}
-                </span>
-                <span className="mt-1 hidden text-xs leading-snug text-ink-soft sm:block">
-                  {item.desc}
                 </span>
               </button>
             )
@@ -414,10 +411,7 @@ export default function ProjectModal({
         </label>
 
         <div className="mt-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm tracking-wider text-ink-soft">体量分类（决定结算奖励）</span>
-            {mode === 'template' && <span className="whitespace-nowrap text-xs text-ink-soft">模板默认值，可改</span>}
-          </div>
+          <span className="text-sm tracking-wider text-ink-soft">体量分类</span>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {PROJECT_DURATIONS.map((item) => {
               const active = duration === item.key
@@ -473,19 +467,16 @@ export default function ProjectModal({
         {/* 元气奖励预告 */}
         <div
           key={duration}
-          className="animate-pop relative mt-6 overflow-hidden rounded-[22px] bg-gradient-to-br from-[#fff7e9] via-[#fff0d6] to-[#ffe3bd] p-4 ring-1 ring-sun/30"
+          className="animate-pop relative mt-5 overflow-hidden rounded-[20px] bg-gradient-to-br from-[#fff7e9] via-[#fff0d6] to-[#ffe3bd] px-4 py-3.5 ring-1 ring-sun/30"
         >
-          <div className="relative flex items-center gap-4">
-            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#ffd978] to-[#f59e42] text-3xl shadow-[0_10px_20px_-10px_rgba(245,158,66,0.8)]">
+          <div className="relative flex items-center gap-3.5">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#ffd978] to-[#f59e42] text-2xl shadow-[0_10px_20px_-10px_rgba(245,158,66,0.8)]">
               <span aria-hidden>☀</span>
             </div>
             <div className="min-w-0">
-              <p className="text-sm text-ink-soft">完成任务并提交交付物结算后，直接加进余额</p>
-              <p className="mt-0.5 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-                +{reward} <span className="text-lg font-medium">元气</span>
-              </p>
-              <p className="mt-1 text-xs text-ink-soft">
-                不再发盲盒 · 满 1 小时可结算 · 每日结算上限 50 元气
+              <p className="text-xs text-ink-soft">结算奖励</p>
+              <p className="mt-0.5 text-2xl font-semibold leading-tight tracking-tight text-ink">
+                +{reward} <span className="text-base font-medium">元气</span>
               </p>
             </div>
           </div>
@@ -593,8 +584,8 @@ export default function ProjectModal({
                       已勾 {chosenRoutines.length} / {template.routines.length} 条
                     </span>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                    勾选后会建成「习惯日常」，在「日常事务」里每天打卡。当前剩余日常名额 {routineRemaining} 个，勾多了只跳过超出的，不影响建项目。
+                  <p className="mt-1 text-xs text-ink-soft">
+                    勾选后建为习惯日常 · 剩余名额 {routineRemaining} 个
                   </p>
                   <ul className="mt-2.5 space-y-2">
                     {template.routines.map((routineName, ri) => (
@@ -712,10 +703,6 @@ export default function ProjectModal({
             </p>
           </div>
         )}
-
-        <p className="mt-5 rounded-[16px] bg-[#fbf3e6]/90 px-4 py-3 text-sm leading-relaxed text-[#7a6450]">
-          📎 结算需 100% 完成、项目创建满 1 小时，并提交一份文字总结（≥20 字）或文件（≤5MB，至少一项）。
-        </p>
 
         {full && (
           <p className="mt-4 rounded-xl bg-berry/10 px-4 py-3 text-sm text-berry">
